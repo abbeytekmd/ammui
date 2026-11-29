@@ -1718,14 +1718,6 @@ p.subtitle {
     }
 }
 
-/* Touchscreens can't hover, so keep the queue button visible at any width
-   (any-pointer catches touch laptops whose primary pointer is a mouse). */
-@media (hover: none), (any-pointer: coarse) {
-    .queue-btn {
-        opacity: 0.9;
-    }
-}
-
 .delete-btn {
     opacity: 0;
     transition: all 0.2s ease;
@@ -4256,11 +4248,6 @@ p.subtitle {
     display: none;
 }
 
-@media (hover: none) {
-    .recipe-ingredient-btn {
-        opacity: 1;
-    }
-}
 
 /* Not enough room for three columns: the shopping list goes full width underneath */
 @media (max-width: 1300px) {
@@ -4424,11 +4411,6 @@ p.subtitle {
     padding: 0;
 }
 
-@media (hover: none) {
-    .calendar-color-btn {
-        opacity: 1;
-    }
-}
 
 @media (max-width: 600px) {
     .calendar-settings-host {
@@ -12416,11 +12398,6 @@ input:checked+.slider:before {
     opacity: 1;
 }
 
-@media (hover: none) {
-    .inventory-category-actions {
-        opacity: 1;
-    }
-}
 
 .inventory-category-actions .pw-icon-btn {
     width: 1.75rem;
@@ -14961,4 +14938,62 @@ button.health-leader {
     color: #f59e0b;
     font-weight: 700;
     cursor: help;
+}
+
+/* ─── Touchscreens ──────────────────────────────────────────────────────────
+   Nothing a finger needs may be hidden behind hover, and every control gets a finger-sized target
+   (about 40px). any-pointer: coarse also catches touch laptops and big touch displays whose main
+   pointer is a mouse, which hover: none alone misses. Kept last so it wins over the rules above. */
+@media (hover: none), (any-pointer: coarse) {
+    .play-btn,
+    .queue-btn,
+    .burger-btn,
+    .download-btn,
+    .delete-btn,
+    .info-btn,
+    .playlist-items.grid-view .item-actions .btn-control,
+    .recipe-ingredient-btn,
+    .calendar-color-btn,
+    .inventory-category-actions,
+    .modal-art-controls {
+        opacity: 1;
+    }
+
+    .btn-control {
+        min-height: 2.5rem;
+        min-width: 2.5rem;
+        justify-content: center;
+    }
+
+    .play-btn,
+    .queue-btn,
+    .delete-btn,
+    .item-actions .btn-control {
+        padding: 0.45rem 0.85rem;
+        font-size: 0.8rem;
+    }
+
+    /* Grid tiles keep their small round icon buttons, just finger-sized */
+    .playlist-items.grid-view .item-actions .btn-control {
+        padding: 0.5rem;
+    }
+
+    .recipe-ingredient-btn,
+    .calendar-color-btn,
+    .inventory-category-actions .pw-icon-btn {
+        width: 2.5rem;
+        height: 2.5rem;
+    }
+
+    .item-actions {
+        gap: 0.6rem;
+    }
+
+    /* No hover "grow" on tap: it sticks after the finger lifts */
+    .play-btn:hover,
+    .queue-btn:hover,
+    .delete-btn:hover,
+    .download-btn:hover {
+        transform: none;
+    }
 }
