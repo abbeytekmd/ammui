@@ -5716,15 +5716,47 @@ app.get('/api/local-stats', async (req, res) => {
 
 // Screensaver Routes
 
-// Screensaver Cache
+// The slideshow's folders: one or more, each on any server, as { serverUdn, objectId, pathName, path }
+// (pathName is the folder's own name, path where it is, for showing). settings.screensaver also
+// keeps the first one's serverUdn, objectId and pathName, for anything that reads a single folder.
+function slideshowFolders() {
+    const s = settings.screensaver || {};
+    const list = Array.isArray(s.folders) ? s.folders : (s.serverUdn && s.objectId ? [s] : []);
+    return list.filter(f => f?.serverUdn && f?.objectId)
+        .map(({ serverUdn, objectId, pathName, path }) => ({ serverUdn, objectId: String(objectId), pathName: pathName || '', path: path || pathName || '' }));
+}
 
-let screensaverCache = {
-    udn: null,
-    objectId: null,
-    images: [],
-    status: 'idle', // idle, loading, ready
-    timestamp: 0
-};
+const sameFolder = (a, b) => a.serverUdn === b.serverUdn && String(a.objectId) === String(b.objectId);
+
+function setSlideshowFolders(folders) {
+    const first = folders[0] || { serverUdn: null, objectId: null, pathName: 'Not Set' };
+    settings.screensaver = { serverUdn: first.serverUdn, objectId: first.objectId, pathName: first.pathName, folders };
+    saveSettings();
+    // Caches of folders no longer in the slideshow are dropped
+    for (const [k, c] of slideshowCaches) if (!folders.some(f => sameFolder(f, { serverUdn: c.udn, objectId: c.objectId }))) slideshowCaches.delete(k);
+}
+
+// Each folder's photos (and videos), from its server's library index: { udn, objectId, images,
+// videos, status: idle | loading | ready | error, ... }
+const slideshowCaches = new Map(); // `${udn}|${objectId}` -> cache
+function slideshowCache(udn, objectId) {
+    const k = `${udn}|${objectId}`;
+    let c = slideshowCaches.get(k);
+    if (!c) {
+        c = { udn, objectId, images: [], videos: [], status: 'idle', timestamp: 0 };
+        slideshowCaches.set(k, c);
+    }
+    return c;
+}
+
+// The cached photo with this URL, in whichever folder it is
+function findSlideshowCacheImage(url) {
+    for (const c of slideshowCaches.values()) {
+        const item = c.images?.find(img => (img.uri || img.res) === url);
+        if (item) return item;
+    }
+    return null;
+}
 
 // Bumped whenever a photo is deleted/hidden, so browsers cycling a cached slideshow
 // list (Day/Recent/Favs) can tell their copy is stale and re-fetch it.
@@ -5732,12 +5764,14 @@ let slideshowDeleteVersion = 0;
 
 function removeFromScreensaverCache(url) {
     slideshowDeleteVersion++;
-    if (!screensaverCache.images || screensaverCache.images.length === 0) return;
     const key = mediaKey(url);
-    const initialCount = screensaverCache.images.length;
-    screensaverCache.images = screensaverCache.images.filter(img => mediaKey(img.uri || img.res) !== key);
-    if (screensaverCache.images.length < initialCount) {
-        console.log(`[SCREENSAVER] Removed deleted photo from cache. New count: ${screensaverCache.images.length}`);
+    for (const c of slideshowCaches.values()) {
+        if (!c.images?.length) continue;
+        const initialCount = c.images.length;
+        c.images = c.images.filter(img => mediaKey(img.uri || img.res) !== key);
+        if (c.images.length < initialCount) {
+            console.log(`[SCREENSAVER] Removed deleted photo from cache. New count: ${c.images.length}`);
+        }
     }
 }
 
@@ -5757,15 +5791,14 @@ function withLiveVideos(photos, videos) {
     return settings.slideshowVideos.enabled && videos.length ? livePairs(photos, videos) : photos;
 }
 
-// The slideshow cache's photos and videos, worked out again only when either changes
-let slideshowPool = { images: null, videos: null, enabled: null, items: [] };
-function screensaverPool() {
-    const c = screensaverCache, enabled = settings.slideshowVideos.enabled;
-    const p = slideshowPool;
-    if (p.images !== c.images || p.videos !== c.videos || p.enabled !== enabled) {
-        slideshowPool = { images: c.images, videos: c.videos, enabled, items: withLiveVideos(c.images, c.videos || []) };
+// A folder's photos and videos as the slideshow shows them, worked out again only when either changes
+function screensaverPool(c) {
+    const enabled = settings.slideshowVideos.enabled;
+    const p = c.pool;
+    if (!p || p.images !== c.images || p.videos !== c.videos || p.enabled !== enabled) {
+        c.pool = { images: c.images, videos: c.videos, enabled, items: withLiveVideos(c.images, c.videos || []) };
     }
-    return slideshowPool.items;
+    return c.pool.items;
 }
 
 // A video as /api/slideshow/random answers with a photo
@@ -5796,7 +5829,7 @@ function videosWithCompanion(udn, objectId, videos, fetchUnder) {
     return [...videos, ...fetchUnder(scope).filter(v => isVideoItem(v) && !seen.has(v.id))];
 }
 
-// Fills the cache with the photos (and videos, see "Slideshow videos") under its folder from the
+// Fills a cache with the photos (and videos, see "Slideshow videos") under its folder from the
 // server's library index.
 function loadScreensaverCacheFromIndex(cache, meta) {
     const items = getLibraryIndexItemsUnder(cache.udn, cache.objectId);
@@ -5806,22 +5839,16 @@ function loadScreensaverCacheFromIndex(cache, meta) {
     cache.indexBuiltAt = meta.built_at;
     cache.status = 'ready';
     cache.timestamp = Date.now();
-    console.log(`[SCREENSAVER] Loaded ${images.length} photos from the "${meta.server_name}" library index.`);
+    console.log(`[SCREENSAVER] Loaded ${images.length} photos under "${cache.objectId}" from the "${meta.server_name}" library index.`);
 }
 
 // The slideshow's photos come from the library index (see library-index.js) rather than a crawl
 // of their own; a server that has never been indexed is indexed first.
-async function refreshScreensaverCache(device, objectId) {
-    if (screensaverCache.status === 'loading') return;
-
-    screensaverCache.udn = device.udn;
-    screensaverCache.objectId = objectId;
-    screensaverCache.status = 'loading';
-    screensaverCache.images = [];
-    // Held on this cache object so a load superseded by a settings change can't leak into the new one
-    const cache = screensaverCache;
+async function refreshScreensaverCache(cache, device) {
+    if (cache.status === 'loading') return;
+    cache.status = 'loading';
+    cache.images = [];
     cache.partialImages = [];
-
     try {
         if (!getLibraryIndexMeta(device.udn)) {
             console.log(`[SCREENSAVER] "${device.friendlyName}" has no library index yet; building it.`);
@@ -5837,265 +5864,255 @@ async function refreshScreensaverCache(device, objectId) {
 }
 
 // The index is rebuilt daily and after library changes: pick up the new copy.
-function reloadScreensaverCacheIfReindexed() {
-    const cache = screensaverCache;
+function reloadScreensaverCacheIfReindexed(cache) {
     if (cache.status !== 'ready') return;
     const meta = getLibraryIndexMeta(cache.udn);
     if (meta && meta.built_at > (cache.indexBuiltAt || 0)) loadScreensaverCacheFromIndex(cache, meta);
 }
 
+const slideshowDevice = udn => devices.get(udn) || findDeviceByUdn(udn);
+
+// Body is { folders: [...] } for the whole list, { add: folder } or { remove: folder }, or (as
+// before) one folder's { serverUdn, objectId, pathName }, which replaces the list
 app.post('/api/settings/screensaver', (req, res) => {
-    const { serverUdn, objectId, pathName } = req.body;
-    settings.screensaver = { serverUdn, objectId, pathName };
-    saveSettings();
-
-    // Reset cache on new setting
-    screensaverCache = { udn: null, objectId: null, images: [], status: 'idle', timestamp: 0 };
-
-    console.log('[SCREENSAVER] Updated settings:', settings.screensaver);
-    res.json({ success: true });
+    const clean = f => f && typeof f.serverUdn === 'string' && f.serverUdn && f.objectId != null && String(f.objectId) !== ''
+        ? { serverUdn: f.serverUdn, objectId: String(f.objectId), pathName: String(f.pathName || ''), path: String(f.path || f.pathName || '') }
+        : null;
+    const body = req.body || {};
+    let folders = slideshowFolders();
+    if (Array.isArray(body.folders)) {
+        folders = body.folders.map(clean).filter(Boolean);
+    } else if (body.add) {
+        const f = clean(body.add);
+        if (!f) return res.status(400).json({ error: 'A server and folder are needed' });
+        if (!folders.some(x => sameFolder(x, f))) folders.push(f);
+    } else if (body.remove) {
+        const f = clean(body.remove);
+        if (!f) return res.status(400).json({ error: 'A server and folder are needed' });
+        folders = folders.filter(x => !sameFolder(x, f));
+    } else {
+        const f = clean(body);
+        if (!f) return res.status(400).json({ error: 'A server and folder are needed' });
+        folders = [f];
+    }
+    // Unique, and never none (with none the slideshow would have nothing to show)
+    folders = folders.filter((f, i) => folders.findIndex(x => sameFolder(x, f)) === i);
+    if (!folders.length) return res.status(400).json({ error: 'The slideshow needs at least one folder' });
+    setSlideshowFolders(folders);
+    console.log('[SCREENSAVER] Folders:', folders.map(f => `${f.serverUdn}:${f.objectId}`).join(', '));
+    res.json({ success: true, ...settings.screensaver, folders: slideshowFolders() });
 });
 
 app.get('/api/settings/screensaver', (req, res) => {
-    res.json(settings.screensaver);
+    res.json({ ...settings.screensaver, folders: slideshowFolders() });
 });
+
+// Day, Recent and Favs keep only the photos that fit
+const SLIDESHOW_EMPTY = { onThisDay: 'No images found for this day', recent: 'No recent photos found', favourites: 'No favourite photos found' };
+function slideshowModeFilter(images, mode) {
+    if (mode === 'onThisDay') {
+        const today = new Date();
+        const month = today.getMonth() + 1, day = today.getDate();
+        return images.filter(img => {
+            const d = getImageDate(img);
+            return d && (d.getMonth() + 1) === month && d.getDate() === day;
+        });
+    }
+    if (mode === 'recent') {
+        const cutoff = getRecentCutoff();
+        return images.filter(img => {
+            const d = getImageDate(img);
+            return d && d >= cutoff;
+        });
+    }
+    if (mode === 'favourites') return images.filter(img => settings.fileTags?.[mediaKey(img.uri || img.res)]?.includes('fav'));
+    return images;
+}
+
+// The slideshow's tag filter (?tag=a&tag=b&match=all|any): only photos with all, or any, of the
+// tags. As a test of a file's tags, or null when there's no filter.
+function slideshowTagTest(query) {
+    const tags = [].concat(query.tag || []).map(t => String(t).trim()).filter(Boolean);
+    if (!tags.length) return null;
+    return query.match === 'all' ? have => tags.every(t => have.includes(t)) : have => tags.some(t => have.includes(t));
+}
+const fileTagsOf = img => settings.fileTags?.[img.key || mediaKey(img.uri || img.res || img.url)] || [];
+
+const notHiddenHere = img => !settings.deletedPhotos[hiddenPhotoKey(img.uri || img.res || img.url)];
+
+// While a folder's cache is loading, a random photo is found by wandering down from the folder
+async function randomWalkPhoto(device, folder) {
+    const mediaServer = createMediaServer(device);
+    const randomInt = (max) => Math.floor(Math.random() * max);
+    const maxAttempts = 10;
+    const maxDepth = 20; // Deep dive allowed
+    for (let attempts = 0; attempts < maxAttempts; attempts++) {
+        let currentId = folder.objectId;
+        let currentTitle = folder.pathName || '';
+        for (let depth = 0; depth < maxDepth; depth++) {
+            const result = await mediaServer.browse(currentId);
+            const containers = result.filter(i => i.type === 'container');
+            const images = result.filter(i => i.type === 'item' && (
+                (i.class && i.class.toLowerCase().indexOf('imageitem') >= 0) ||
+                (i.protocolInfo && i.protocolInfo.includes('image/')) ||
+                (i.title && i.title.match(/\.(jpg|jpeg|png|gif|webp)$/i))
+            ));
+            // If we are deep, or probabilistic stop
+            if (images.length > 0 && (containers.length === 0 || Math.random() > 0.4)) {
+                const candidate = images[randomInt(images.length)];
+                if (notHiddenHere(candidate)) {
+                    candidate.folderId = currentId;
+                    candidate.folderTitle = currentTitle;
+                    return candidate;
+                }
+            }
+            if (!containers.length) break;
+            const randomContainer = containers[randomInt(containers.length)];
+            currentId = randomContainer.id;
+            currentTitle = randomContainer.title;
+        }
+    }
+    return null;
+}
+
+// A photo as /api/slideshow/random answers, with its orientation, date, place and camera from its EXIF
+async function photoSlide(foundImage) {
+    const imgUrl = foundImage.uri || foundImage.res;
+    let date = foundImage.year || foundImage.date || foundImage['dc:date'] || '';
+    let orientation = 1;
+    try {
+        // Fetch first 64KB to read EXIF
+        const response = await axios({
+            method: 'get',
+            url: imgUrl,
+            responseType: 'arraybuffer',
+            headers: { 'Range': 'bytes=0-65535' },
+            timeout: 2000
+        });
+        if (response.data) {
+            const exifData = await exifr.parse(response.data, { gps: true, ifd0: true });
+            if (exifData) {
+                if (exifData.Orientation) orientation = exifData.Orientation;
+                if (!date && exifData.DateTimeOriginal) date = exifData.DateTimeOriginal.toISOString();
+                if (exifData.latitude !== undefined && exifData.longitude !== undefined) {
+                    foundImage.lat = exifData.latitude;
+                    foundImage.lon = exifData.longitude;
+                }
+                const make = (exifData.Make || '').trim();
+                const model = (exifData.Model || '').trim();
+                if (model) {
+                    // Avoid duplicating the make if it's already in the model string
+                    foundImage.camera = model.toLowerCase().startsWith(make.toLowerCase()) ? model : `${make} ${model}`.trim();
+                }
+                console.log(`[SCREENSAVER] exifr Parsed. Orientation: ${orientation}, Date: ${date || 'None'}, GPS: ${foundImage.lat},${foundImage.lon}, Camera: ${foundImage.camera || 'None'}`);
+            }
+        }
+    } catch (e) {
+        // Ignore range request errors or timeouts, just show image as-is
+        console.warn('[SCREENSAVER] Failed to check orientation:', e.message);
+    }
+    const key = mediaKey(imgUrl);
+    return {
+        url: imgUrl,
+        title: foundImage.title,
+        date,
+        orientation,
+        key,
+        manualRotation: settings.manualRotations?.[key] || 0,
+        tags: settings.fileTags?.[key] || [],
+        location: foundImage._path || foundImage.location || '',
+        latitude: foundImage.lat,
+        longitude: foundImage.lon,
+        folderId: foundImage.folderId,
+        folderTitle: foundImage.folderTitle,
+        camera: foundImage.camera || ''
+    };
+}
+
+// One random slide from one folder: { status, body }. `peer` is another AMMUI's slideshow asking
+// for a folder of our own library (it skips what's hidden there, not here); `noForward` stops a
+// request another AMMUI forwarded being forwarded on again.
+async function randomFromFolder(folder, mode, { peer = false, videos = false, noForward = false } = {}) {
+    if (!peer && !noForward) {
+        const source = ammuiSourceFor(folder);
+        if (source) return fetchFromAmmui(source, '/api/slideshow/random', mode, folder.objectId);
+    }
+    const device = slideshowDevice(folder.serverUdn);
+    if (!device) return { status: 404, body: { error: 'Screensaver source device not found' } };
+
+    let pool = null;
+    if (peer) {
+        pool = ownPhotosUnder(folder.objectId, videos);
+        if (!pool?.length) return { status: pool ? 404 : 503, body: { error: pool ? 'No images found' : 'Library not indexed yet' } };
+    } else {
+        const cache = slideshowCache(folder.serverUdn, folder.objectId);
+        reloadScreensaverCacheIfReindexed(cache);
+        if (cache.status === 'ready' && cache.images.length > 0) {
+            pool = screensaverPool(cache).filter(notHiddenHere);
+        } else {
+            if (cache.status === 'idle' || cache.status === 'error') refreshScreensaverCache(cache, device); // Background, do not await
+            // Day, Recent and Favs need the whole folder
+            const labels = { onThisDay: 'On This Day', recent: 'Recent', favourites: 'Favourites' };
+            if (labels[mode]) return { status: 503, body: { error: `Preparing ${labels[mode]} slideshow...` } };
+            const found = await randomWalkPhoto(device, folder);
+            return found ? { status: 200, body: await photoSlide(found) } : { status: 404, body: { error: 'No images found' } };
+        }
+    }
+    pool = slideshowModeFilter(pool, mode);
+    if (!pool.length) {
+        if (SLIDESHOW_EMPTY[mode]) console.log(`[SCREENSAVER] ${SLIDESHOW_EMPTY[mode]} under "${folder.objectId}"`);
+        return { status: 404, body: { error: SLIDESHOW_EMPTY[mode] || 'No images found' } };
+    }
+    const found = pool[Math.floor(Math.random() * pool.length)];
+    return { status: 200, body: found.isVideo ? slideshowVideoSlide(found) : await photoSlide(found) };
+}
+
+// The folders in the order to try them for a random slide: drawn at random, each in proportion to
+// how many photos it has, so every photo is about as likely as any other whichever folder it's in.
+// A folder whose size isn't known yet (still loading, or on another AMMUI) counts as the average.
+function slideshowFolderOrder(folders) {
+    const weights = folders.map(f => {
+        if (ammuiSourceFor(f)) return null;
+        const c = slideshowCaches.get(`${f.serverUdn}|${f.objectId}`);
+        return c?.status === 'ready' ? screensaverPool(c).length : null;
+    });
+    const known = weights.filter(w => w != null);
+    const average = known.length ? known.reduce((a, b) => a + b, 0) / known.length : 1;
+    // Weighted shuffle (Efraimidis–Spirakis); an empty folder sorts last but is still tried
+    return folders.map((f, i) => ({ f, k: Math.random() ** (1 / Math.max(weights[i] ?? average, 1e-6)) }))
+        .sort((a, b) => b.k - a.k).map(x => x.f);
+}
 
 app.get('/api/slideshow/random', async (req, res) => {
     const { mode } = req.query;
     const forwarded = !!req.get('X-AMMUI-Forwarded');
     // Another AMMUI's slideshow showing photos from a folder of our library
     const peerObjectId = forwarded ? req.query.objectId : null;
-    if (!peerObjectId) {
-        if (!settings.screensaver || !settings.screensaver.serverUdn || !settings.screensaver.objectId) {
-            return res.status(400).json({ error: 'Screensaver not configured' });
-        }
-        const source = !forwarded && slideshowSourceAmmui();
-        if (source) return forwardSlideshowRequest(res, source, '/api/slideshow/random', mode);
-    }
-
-    const { serverUdn, objectId } = peerObjectId ? { serverUdn: SERVER_UDN, objectId: peerObjectId } : settings.screensaver;
-
-    // Find the device
-    let device = devices.get(serverUdn);
-    if (!device) {
-        for (const d of devices.values()) {
-            if (d.udn === serverUdn) {
-                device = d;
-                break;
-            }
-        }
-    }
-
-    if (!device) {
-        return res.status(404).json({ error: 'Screensaver source device not found' });
-    }
-
     try {
-        let foundImage = null;
-
-        // CHECK CACHE STRATEGY
-        reloadScreensaverCacheIfReindexed();
-        const cacheValid = screensaverCache.udn === serverUdn && screensaverCache.objectId === objectId;
-        const peerImages = peerObjectId ? ownPhotosUnder(peerObjectId, req.query.videos === '1') : null;
-        if (peerObjectId && !peerImages?.length) {
-            return res.status(peerImages ? 404 : 503).json({ error: peerImages ? 'No images found' : 'Library not indexed yet' });
+        if (peerObjectId) {
+            const r = await randomFromFolder({ serverUdn: SERVER_UDN, objectId: peerObjectId }, mode, { peer: true, videos: req.query.videos === '1' });
+            return res.status(r.status).json(r.body);
         }
-        // If cache is ready and has images, use it!
-        if (peerImages || (cacheValid && screensaverCache.status === 'ready' && screensaverCache.images.length > 0)) {
-            // Another AMMUI's slideshow skips what's hidden there, not here
-            let imagesToUse = peerImages || screensaverPool().filter(img => !settings.deletedPhotos[hiddenPhotoKey(img.uri || img.res)]);
-
-            if (mode === 'onThisDay') {
-                const today = new Date();
-                const month = today.getMonth() + 1;
-                const day = today.getDate();
-
-                imagesToUse = imagesToUse.filter(img => {
-                    const d = getImageDate(img);
-                    if (!d) return false;
-                    return (d.getMonth() + 1) === month && d.getDate() === day;
-                });
-
-                if (imagesToUse.length === 0) {
-                    console.log(`[SCREENSAVER] No images found for "On This Day" (${month}/${day})`);
-                    return res.status(404).json({ error: 'No images found for this day' });
-                }
-            } else if (mode === 'recent') {
-                const cutoff = getRecentCutoff();
-                imagesToUse = imagesToUse.filter(img => {
-                    const d = getImageDate(img);
-                    return d && d >= cutoff;
-                });
-
-                if (imagesToUse.length === 0) {
-                    console.log(`[SCREENSAVER] No images found for "Recent"`);
-                    return res.status(404).json({ error: 'No recent photos found' });
-                }
-            } else if (mode === 'favourites') {
-                imagesToUse = imagesToUse.filter(img => {
-                    const url = img.uri || img.res;
-                    return settings.fileTags?.[mediaKey(url)]?.includes('fav');
-                });
-
-                if (imagesToUse.length === 0) {
-                    console.log(`[SCREENSAVER] No images found for "Favourites"`);
-                    return res.status(404).json({ error: 'No favourite photos found' });
-                }
-            }
-
-            const index = Math.floor(Math.random() * imagesToUse.length);
-            foundImage = imagesToUse[index];
-            if (foundImage.isVideo) return res.json(slideshowVideoSlide(foundImage));
-
-        } else {
-            // Trigger build if needed
-            if (!cacheValid || screensaverCache.status === 'idle') {
-                refreshScreensaverCache(device, objectId); // Background, do not await
-            }
-
-            if (mode === 'onThisDay') {
-                // On This Day requires a full scan
-                return res.status(503).json({ error: 'Preparing On This Day slideshow...' });
-            }
-
-            if (mode === 'recent') {
-                // Recent requires a full scan
-                return res.status(503).json({ error: 'Preparing Recent slideshow...' });
-            }
-
-            if (mode === 'favourites') {
-                // Favourites requires a full scan
-                return res.status(503).json({ error: 'Preparing Favourites slideshow...' });
-            }
-
-            // FALLBACK: RANDOM WALK
-            // console.log('[SCREENSAVER] Cache not ready, using Random Walk fallback');
-            const mediaServer = createMediaServer(device);
-            let currentId = objectId;
-            let currentTitle = settings.screensaver.pathName || '';
-            let attempts = 0;
-            const maxAttempts = 10;
-            const maxDepth = 20; // Deep dive allowed
-
-            const randomInt = (max) => Math.floor(Math.random() * max);
-
-            while (!foundImage && attempts < maxAttempts) {
-                attempts++;
-                let depth = 0;
-                currentId = objectId;
-                currentTitle = settings.screensaver.pathName || '';
-
-                while (depth < maxDepth) {
-                    const result = await mediaServer.browse(currentId);
-
-                    const containers = result.filter(i => i.type === 'container');
-                    const images = result.filter(i => i.type === 'item' && (
-                        (i.class && i.class.toLowerCase().indexOf('imageitem') >= 0) ||
-                        (i.protocolInfo && i.protocolInfo.includes('image/')) ||
-                        (i.title && i.title.match(/\.(jpg|jpeg|png|gif|webp)$/i))
-                    ));
-
-                    if (images.length > 0) {
-                        // If we are deep, or probabilistic stop
-                        if (containers.length === 0 || Math.random() > 0.4) {
-                            const candidate = images[randomInt(images.length)];
-                            const url = candidate.uri || candidate.res;
-                            if (!settings.deletedPhotos[hiddenPhotoKey(url)]) {
-                                foundImage = candidate;
-                                foundImage.folderId = currentId;
-                                foundImage.folderTitle = currentTitle;
-                                break;
-                            }
-                        }
-                    }
-
-                    if (containers.length > 0) {
-                        const randomContainer = containers[randomInt(containers.length)];
-                        currentId = randomContainer.id;
-                        currentTitle = randomContainer.title;
-                        depth++;
-                    } else {
-                        break;
-                    }
-                }
-                if (foundImage) break;
-            }
+        const folders = slideshowFolders();
+        if (!folders.length) return res.status(400).json({ error: 'Screensaver not configured' });
+        // A folder with nothing for this mode, or that can't be reached, gives way to the next
+        let best = null;
+        for (const folder of slideshowFolderOrder(folders)) {
+            const r = await randomFromFolder(folder, mode, { noForward: forwarded });
+            if (r.status === 200) return res.json({ ...r.body, serverUdn: r.body.serverUdn || folder.serverUdn });
+            if (!best || r.status === 503) best = r; // "still preparing" says more than "nothing here"
         }
-
-        if (foundImage) {
-            let imgUrl = foundImage.uri || foundImage.res;
-            let date = foundImage.year || foundImage.date || foundImage['dc:date'] || '';
-            let orientation = 1;
-
-            // Try to detect orientation via EXIF for better display
-            try {
-                // Fetch first 64KB to read EXIF
-                const response = await axios({
-                    method: 'get',
-                    url: imgUrl,
-                    responseType: 'arraybuffer',
-                    headers: { 'Range': 'bytes=0-65535' },
-                    timeout: 2000
-                });
-
-                if (response.data) {
-                    const exifData = await exifr.parse(response.data, {
-                        gps: true,
-                        ifd0: true
-                    });
-                    if (exifData) {
-                        if (exifData.Orientation) orientation = exifData.Orientation;
-                        if (!date && exifData.DateTimeOriginal) {
-                            date = exifData.DateTimeOriginal.toISOString();
-                        }
-                        if (exifData.latitude !== undefined && exifData.longitude !== undefined) {
-                            foundImage.lat = exifData.latitude;
-                            foundImage.lon = exifData.longitude;
-                        }
-                        // Camera make/model
-                        const make = (exifData.Make || '').trim();
-                        const model = (exifData.Model || '').trim();
-                        if (model) {
-                            // Avoid duplicating the make if it's already in the model string
-                            foundImage.camera = model.toLowerCase().startsWith(make.toLowerCase()) ? model : `${make} ${model}`.trim();
-                        }
-                        console.log(`[SCREENSAVER] exifr Parsed. Orientation: ${orientation}, Date: ${date || 'None'}, GPS: ${foundImage.lat},${foundImage.lon}, Camera: ${foundImage.camera || 'None'}`);
-                    }
-                }
-            } catch (e) {
-                // Ignore range request errors or timeouts, just show image as-is
-                console.warn('[SCREENSAVER] Failed to check orientation:', e.message);
-            }
-
-            res.json({
-                url: imgUrl,
-                title: foundImage.title,
-                date: date,
-                orientation: orientation,
-                key: mediaKey(imgUrl),
-                manualRotation: settings.manualRotations?.[mediaKey(imgUrl)] || 0,
-                tags: settings.fileTags?.[mediaKey(imgUrl)] || [],
-                location: foundImage._path || foundImage.location || '',
-                latitude: foundImage.lat,
-                longitude: foundImage.lon,
-                folderId: foundImage.folderId,
-                folderTitle: foundImage.folderTitle,
-                camera: foundImage.camera || ''
-            });
-        } else {
-            res.status(404).json({ error: 'No images found' });
-        }
-
+        res.status(best.status).json(best.body);
     } catch (err) {
-        console.error('[SCREENSAVER] Error ignoring photo:', err);
+        console.error('[SCREENSAVER] Error finding a photo:', err);
         res.status(500).json({ error: err.message });
     }
 });
 
-// The slideshow's source server, when it's another AMMUI. Its slideshow lists are built there
+// A slideshow folder's server, when it's another AMMUI. Its slideshow lists are built there
 // (from our chosen folder), so they leave out what's hidden there.
-function slideshowSourceAmmui() {
-    const d = settings.screensaver?.serverUdn && findDeviceByUdn(settings.screensaver.serverUdn);
+function ammuiSourceFor(folder) {
+    const d = folder?.serverUdn && findDeviceByUdn(folder.serverUdn);
     return d && d.manufacturer === 'AMMUI' && d.location && !isOwnUdn(d.udn) ? d : null;
 }
 
@@ -6125,13 +6142,14 @@ function livePairs(photos, videos) {
     return [...photos.filter(i => !paired.has(livePhotoKey(i))), ...videos.map(v => ({ ...v, isVideo: true }))];
 }
 
-// Passes a slideshow request on to the source AMMUI, which picks the photos from its library, then
-// applies our own hidden photos, favourites, rotations and tags (those are saved here, not there).
-async function forwardSlideshowRequest(res, device, apiPath, mode) {
+// Asks the AMMUI a folder is on, which picks the photos from its library, then applies our own
+// hidden photos, favourites, rotations and tags (those are saved here, not there).
+// { status, body, partial }: body is one slide, or (for the list) the folder's slides.
+async function fetchFromAmmui(device, apiPath, mode, objectId) {
     const isList = apiPath === '/api/slideshow/list';
     const videos = settings.slideshowVideos.enabled ? '&videos=1' : '';
-    const url = new URL(`${apiPath}?mode=${encodeURIComponent(mode || '')}&objectId=${encodeURIComponent(settings.screensaver.objectId)}${videos}`, device.location);
-    const isHidden = img => !!settings.deletedPhotos[hiddenPhotoKey(img.url || img.uri || img.res)];
+    const url = new URL(`${apiPath}?mode=${encodeURIComponent(mode || '')}&objectId=${encodeURIComponent(objectId)}${videos}`, device.location);
+    const isHidden = img => !notHiddenHere(img);
     const withOurMarks = img => {
         const key = mediaKey(img.url || img.uri || img.res);
         return { ...img, key, manualRotation: settings.manualRotations?.[key] || 0, tags: settings.fileTags?.[key] || [] };
@@ -6141,7 +6159,7 @@ async function forwardSlideshowRequest(res, device, apiPath, mode) {
         for (let attempt = 0; attempt < (isList ? 1 : 10); attempt++) {
             const r = await fetch(url, { headers: { 'X-AMMUI-Forwarded': '1' }, signal: AbortSignal.timeout(15000) });
             const body = await r.json();
-            if (!r.ok) return res.status(r.status).json(body);
+            if (!r.ok) return { status: r.status, body };
             // So its photo URLs map to its keys
             const first = Array.isArray(body) ? body[0] : body;
             const firstUrl = first && (first.url || first.uri || first.res);
@@ -6149,17 +6167,14 @@ async function forwardSlideshowRequest(res, device, apiPath, mode) {
 
             if (!isList) {
                 if (isHidden(body)) continue;
-                return res.json(withOurMarks(body));
+                return { status: 200, body: withOurMarks(body) };
             }
-            const images = body.filter(img => !isHidden(img));
-            if (r.headers.get('X-Scan-Partial')) res.set('X-Scan-Partial', '1');
-            res.set('X-Deleted-Version', String(slideshowDeleteVersion));
-            return res.json(images.map(withOurMarks));
+            return { status: 200, body: body.filter(img => !isHidden(img)).map(withOurMarks), partial: !!r.headers.get('X-Scan-Partial') };
         }
-        res.status(404).json({ error: 'No images found' });
+        return { status: 404, body: { error: 'No images found' } };
     } catch (err) {
         console.warn(`[SCREENSAVER] ${apiPath} from ${device.friendlyName} failed: ${err.message}`);
-        res.status(503).json({ error: `Couldn't reach ${device.friendlyName}` });
+        return { status: 503, body: { error: `Couldn't reach ${device.friendlyName}` } };
     }
 }
 
@@ -6167,11 +6182,16 @@ async function forwardSlideshowRequest(res, device, apiPath, mode) {
 // here without asking it. Its folder and item ids are paths in its library ('0' is the top), and
 // our index of it (if we've built one) supplies dates, places and cameras.
 function favouritesOnAmmui(device, objectId) {
+    return taggedOnAmmui(device, objectId, tags => tags.includes('fav'));
+}
+
+// The same for any tags: `wants(tags)` says whether a file with these tags of ours is wanted
+function taggedOnAmmui(device, objectId, wants) {
     const prefix = device.friendlyName + '/local-files/';
     const folder = !objectId || objectId === '0' ? '' : objectId.replace(/\/+$/, '') + '/';
     const images = [];
     for (const [key, tags] of Object.entries(settings.fileTags || {})) {
-        if (!key.startsWith(prefix) || !tags?.includes('fav') || settings.deletedPhotos[hiddenPhotoKey(key)]) continue;
+        if (!key.startsWith(prefix) || !wants(tags || []) || settings.deletedPhotos[hiddenPhotoKey(key)]) continue;
         let rel;
         try { rel = decodeURIComponent(key.slice(prefix.length).split('?')[0]); } catch (e) { continue; }
         const uri = mediaUrlFromKey(key);
@@ -6190,103 +6210,96 @@ function favouritesOnAmmui(device, objectId) {
     return images;
 }
 
+// Day and Recent straight from the photo dates stored in a server's library index: one indexed
+// lookup instead of loading every photo in the folder and checking each one's date. Null when
+// that server has no index (or the mode isn't one of those).
+function datedFromIndex(serverUdn, objectId, mode, pair) {
+    if (mode !== 'onThisDay' && mode !== 'recent') return null;
+    if (!getLibraryIndexMeta(serverUdn)) return null;
+    const cutoff = getRecentCutoff();
+    const datedUnder = scope => mode === 'onThisDay'
+        ? getLibraryIndexPhotosOnDay(serverUdn, scope, monthDay(new Date()))
+        : getLibraryIndexPhotosSince(serverUdn, scope, `${cutoff.getFullYear()}-${monthDay(cutoff)}`);
+    const dated = datedUnder(objectId);
+    const photos = dated.filter(isPhotoItem);
+    const videos = videosWithCompanion(serverUdn, objectId, dated.filter(isVideoItem), datedUnder);
+    return pair(photos, videos);
+}
+
+// One of our slideshow folders' list for a mode: { images, partial, status?, error? }
+async function folderList(folder, mode, { noForward = false, tagTest = null } = {}) {
+    const { serverUdn, objectId } = folder;
+    const source = !noForward && ammuiSourceFor(folder);
+    // Favourites and tags are ours, so another AMMUI's are found here without asking it
+    if (source && (mode === 'favourites' || tagTest)) {
+        const wants = tags => (mode !== 'favourites' || tags.includes('fav')) && (!tagTest || tagTest(tags));
+        return { images: slideshowModeFilter(taggedOnAmmui(source, objectId, wants), mode === 'favourites' ? 'all' : mode) };
+    }
+    if (source) {
+        const r = await fetchFromAmmui(source, '/api/slideshow/list', mode, objectId);
+        return r.status === 200 ? { images: r.body, partial: r.partial } : { images: [], status: r.status, error: r.body?.error };
+    }
+    let images = datedFromIndex(serverUdn, objectId, mode, withLiveVideos);
+    let partial = false;
+    if (!images) {
+        const cache = slideshowCache(serverUdn, objectId);
+        reloadScreensaverCacheIfReindexed(cache);
+        // While the cache is still loading, answer with whatever it has so far (flagged
+        // X-Scan-Partial so the browser keeps re-fetching until the full list is ready).
+        partial = cache.status !== 'ready';
+        if (partial) {
+            const device = slideshowDevice(serverUdn);
+            // A server that isn't on the network has nothing to wait for; the other folders carry on
+            if (!device && cache.status !== 'loading') return { images: [], status: 404, error: 'Screensaver source device not found' };
+            if (device && (cache.status === 'idle' || cache.status === 'error')) refreshScreensaverCache(cache, device);
+        }
+        images = partial ? (cache.status === 'loading' ? cache.partialImages || [] : []) : screensaverPool(cache);
+    }
+    images = slideshowModeFilter(images.filter(notHiddenHere), mode);
+    return { images: tagTest ? images.filter(img => tagTest(fileTagsOf(img))) : images, partial };
+}
+
 async function slideshowList(req, res) {
     const { mode } = req.query;
     // The header stops two instances pointed at each other forwarding forever
     const forwarded = !!req.get('X-AMMUI-Forwarded');
     // Another AMMUI's slideshow showing photos from a folder of our library
     const peerObjectId = forwarded ? req.query.objectId : null;
-    if (!peerObjectId) {
-        if (!settings.screensaver || !settings.screensaver.serverUdn || !settings.screensaver.objectId) {
-            return res.status(400).json({ error: 'Screensaver not configured' });
-        }
-        const source = !forwarded && slideshowSourceAmmui();
-        if (source && mode === 'favourites') {
-            const images = favouritesOnAmmui(source, settings.screensaver.objectId);
-            if (images.length === 0) return res.status(404).json({ error: 'No favourite photos found' });
-            res.set('X-Deleted-Version', String(slideshowDeleteVersion));
-            return res.json(images);
-        }
-        if (source) return forwardSlideshowRequest(res, source, '/api/slideshow/list', mode);
-    }
-
-    const { serverUdn, objectId } = peerObjectId ? { serverUdn: SERVER_UDN, objectId: peerObjectId } : settings.screensaver;
-
-    // Day and Recent straight from the photo dates stored in the library index: one indexed
-    // lookup instead of loading every photo in the folder and checking each one's date.
-    const indexMeta = (mode === 'onThisDay' || mode === 'recent') ? getLibraryIndexMeta(serverUdn) : null;
-    let source;
+    let images;
     let partial = false;
-    if (indexMeta) {
-        const cutoff = getRecentCutoff();
-        const datedUnder = scope => mode === 'onThisDay'
-            ? getLibraryIndexPhotosOnDay(serverUdn, scope, monthDay(new Date()))
-            : getLibraryIndexPhotosSince(serverUdn, scope, `${cutoff.getFullYear()}-${monthDay(cutoff)}`);
-        const dated = datedUnder(objectId);
-        const photos = dated.filter(isPhotoItem);
-        const videos = videosWithCompanion(serverUdn, objectId, dated.filter(isVideoItem), datedUnder);
-        source = peerObjectId ? (req.query.videos === '1' ? livePairs(photos, videos) : photos) : withLiveVideos(photos, videos);
-    } else if (peerObjectId) {
-        source = ownPhotosUnder(objectId, req.query.videos === '1');
+    let failure = null;
+    if (peerObjectId) {
+        // It leaves out what's hidden there, not here
+        const pair = req.query.videos === '1' ? livePairs : photos => photos;
+        let source = datedFromIndex(SERVER_UDN, peerObjectId, mode, pair);
+        if (!source) source = ownPhotosUnder(peerObjectId, req.query.videos === '1');
         if (!source) return res.status(503).json({ error: 'Library not indexed yet' });
+        images = slideshowModeFilter(source, mode);
     } else {
-        reloadScreensaverCacheIfReindexed();
-        const cacheValid = screensaverCache.udn === serverUdn && screensaverCache.objectId === objectId;
-        // While the cache is still loading, answer with whatever it has so far (flagged
-        // X-Scan-Partial so the browser keeps re-fetching until the full list is ready).
-        partial = !cacheValid || screensaverCache.status !== 'ready';
-        if (partial) {
-            let device = devices.get(serverUdn);
-            if (!device) {
-                for (const d of devices.values()) {
-                    if (d.udn === serverUdn) { device = d; break; }
-                }
+        const folders = slideshowFolders();
+        if (!folders.length) return res.status(400).json({ error: 'Screensaver not configured' });
+        // Every folder's photos together, each photo once
+        const tagTest = slideshowTagTest(req.query);
+        const results = await Promise.all(folders.map(f => folderList(f, mode, { noForward: forwarded, tagTest })));
+        const seen = new Set();
+        images = [];
+        results.forEach((r, i) => {
+            partial ||= !!r.partial;
+            if (r.status && (!failure || r.status === 503)) failure = r;
+            for (const img of r.images) {
+                const key = img.key || mediaKey(img.uri || img.res || img.url);
+                if (seen.has(key)) continue;
+                seen.add(key);
+                images.push(img.serverUdn ? img : { ...img, serverUdn: folders[i].serverUdn });
             }
-            if (device && (!cacheValid || screensaverCache.status === 'idle' || screensaverCache.status === 'error')) {
-                refreshScreensaverCache(device, objectId);
-            }
-        }
-        source = partial
-            ? (cacheValid && screensaverCache.status === 'loading' ? screensaverCache.partialImages || [] : [])
-            : screensaverPool();
-    }
-    // Another AMMUI's slideshow leaves out what's hidden there, not here
-    let images = peerObjectId ? source : source.filter(img => {
-        const url = img.uri || img.res;
-        return !settings.deletedPhotos[hiddenPhotoKey(url)];
-    });
-
-    let emptyError = 'No images found';
-    if (mode === 'onThisDay') {
-        const today = new Date();
-        const month = today.getMonth() + 1;
-        const day = today.getDate();
-        images = images.filter(img => {
-            const d = getImageDate(img);
-            if (!d) return false;
-            return (d.getMonth() + 1) === month && d.getDate() === day;
         });
-        emptyError = 'No images found for this day';
-    } else if (mode === 'recent') {
-        const cutoff = getRecentCutoff();
-        images = images.filter(img => {
-            const d = getImageDate(img);
-            return d && d >= cutoff;
-        });
-        emptyError = 'No recent photos found';
-    } else if (mode === 'favourites') {
-        images = images.filter(img => {
-            const url = img.uri || img.res;
-            return settings.fileTags?.[mediaKey(url)]?.includes('fav');
-        });
-        emptyError = 'No favourite photos found';
     }
 
     if (images.length === 0) {
-        if (partial) return res.status(503).json({ error: 'Cache not ready yet' });
-        if (mode === 'onThisDay' || mode === 'recent' || mode === 'favourites') {
-            return res.status(404).json({ error: emptyError });
-        }
+        if (partial || failure?.status === 503) return res.status(503).json({ error: failure?.error || 'Cache not ready yet' });
+        if (!peerObjectId && slideshowTagTest(req.query)) return res.status(404).json({ error: 'No photos with those tags' });
+        if (SLIDESHOW_EMPTY[mode]) return res.status(404).json({ error: SLIDESHOW_EMPTY[mode] });
+        if (failure) return res.status(failure.status).json({ error: failure.error || 'No images found' });
     }
 
     if (partial) res.set('X-Scan-Partial', '1');
@@ -6518,10 +6531,8 @@ app.post('/api/slideshow/set-date', async (req, res) => {
         const written = await writeJpegExifDate(filePath, dateObj);
 
         // Update in-memory cache so the change is reflected immediately
-        if (screensaverCache.images) {
-            const item = screensaverCache.images.find(img => (img.uri || img.res) === url);
-            if (item) item.year = written;
-        }
+        const item = findSlideshowCacheImage(url);
+        if (item) item.year = written;
 
         console.log(`[SET-DATE] Updated EXIF date for ${filePath} to ${written}`);
         res.json({ success: true });
@@ -6655,10 +6666,8 @@ app.post('/api/local/identify-picture-date-from-filename', express.json(), async
         if (r.status === 'already-set') return res.json({ skipped: true, reason: 'already-set', existing: r.existing });
         if (r.status === 'no-match') return res.json({ noMatch: true });
 
-        if (screensaverCache.images) {
-            const item = screensaverCache.images.find(img => (img.uri || img.res) === uri);
-            if (item) item.year = r.date;
-        }
+        const item = findSlideshowCacheImage(uri);
+        if (item) item.year = r.date;
         console.log(`[IDENTIFY-DATE] ${filePath} -> ${r.date} (from filename)`);
         res.json({ success: true, date: r.date, precision: r.precision });
     } catch (err) {

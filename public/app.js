@@ -38,7 +38,7 @@
         }
 
         const consoleList = document.getElementById('console-log-list');
-        if (consoleList && document.getElementById('console-modal').style.display === 'flex') {
+        if (consoleList && settingsTabOpen('logs')) {
             appendLogToUI({ type, timestamp, message, source, category });
         }
     }
@@ -79,9 +79,7 @@ const browserBreadcrumbs = document.getElementById('browser-breadcrumbs');
 
 const serverModal = document.getElementById('server-modal');
 const rendererModal = document.getElementById('renderer-modal');
-const serverSettingsModal = document.getElementById('server-settings-modal');
-const clientSettingsModal = document.getElementById('client-settings-modal');
-const aboutModal = document.getElementById('about-modal');
+const serverSettingsModal = document.getElementById('settings-view'); // Settings is a full view now, not a dialog
 const manageRendererList = document.getElementById('manage-renderer-list');
 const manageServerList = document.getElementById('manage-server-list');
 const manageAirPlayList = document.getElementById('manage-airplay-list');
@@ -355,7 +353,7 @@ async function fetchDevices() {
             renderDevices();
 
             // Also refresh the management UI if it's currently open
-            if (clientSettingsModal && clientSettingsModal.style.display === 'flex') {
+            if (settingsTabOpen('servers') || settingsTabOpen('players')) {
                 renderManageDevices();
             }
         }
@@ -4671,55 +4669,93 @@ function closeRendererModal() {
     rendererModal.style.display = 'none';
 }
 
-function openServerSettingsModal() {
-    if (serverSettingsModal) {
-        serverSettingsModal.style.display = 'flex';
-        loadDiscogsToken();
-        loadAcoustidKey();
-        loadYoutubeKey();
-        loadUsdaKey();
-        loadFuelFinderAccount();
-        loadGoogleHealthClient();
-        loadEmailSettings();
-        loadKeySources();
-        loadKeySharing();
-        if (typeof loadPeerLinkSettings === 'function') loadPeerLinkSettings();
-        loadCalendarSettings();
-        loadGamePlayerSettings();
-        startS3StatusPolling();
-        loadLocalStats();
-        checkForUpdates();
+// ─── Settings ────────────────────────────────────────────────────────────────
+// A full view like the other tabs, opened from the logo, with its own tabs down the left: this
+// server's settings, the devices, then what used to be in the logo menu (logs, stats, hidden
+// photos, about). Each tab can start something when it's shown and stop it when it's left.
+let settingsTab = 'general';
+let settingsReturnView = null; // the view Settings was opened from, shown again when it's closed
+
+const SETTINGS_TAB_HOOKS = {
+    airplay: { enter: () => startAirPlayScan(), leave: () => stopAirPlayScan() },
+    slideshow: { enter: () => renderSlideshowFolders() }, // server names may have turned up since
+    tools: { enter: () => loadToolsStatus() },
+    startup: { enter: () => loadStartupSettings() },
+    smarthome: { enter: () => loadPlugSettings() },
+    peerlink: { enter: () => loadPeerLinkSettings() },
+    tags: { enter: () => loadTagSettings() },
+    servers: { enter: () => renderManageDevices() },
+    players: { enter: () => renderManageDevices() },
+    logs: { enter: () => startConsoleLogs(), leave: () => stopConsoleLogs() },
+    stats: { enter: () => fetchStats() },
+    dbstats: { enter: () => loadDbStats(), leave: () => clearTimeout(dbStatsRefreshTimer) },
+    hidden: { enter: () => loadHiddenPhotos(), leave: () => leaveHiddenPhotos() },
+};
+
+// From the page itself, so it's safe to ask early (the log hook does, before appView exists)
+function settingsTabOpen(tab) {
+    const view = document.getElementById('settings-view');
+    return !!view && !view.hidden && !!document.getElementById(`settings-${tab}`)?.classList.contains('active');
+}
+
+function openSettings(tab) {
+    if (!serverSettingsModal) return;
+    if (appView !== 'settings') {
+        settingsReturnView = appView;
+        setAppView('settings');
+        loadServerSettingsData();
     }
+    switchSettingsTab(tab || settingsTab);
 }
 
-function closeServerSettingsModal() {
-    if (serverSettingsModal) {
-        serverSettingsModal.style.display = 'none';
-        stopS3StatusPolling();
-        if (appView === 'games') showGames(); // players may have been added or removed
-    }
+function closeSettings() {
+    if (appView !== 'settings') return;
+    // Back to where Settings was opened from, through its tab so it reloads and restarts its timers
+    const back = settingsReturnView && document.querySelector(`#library-mode-tabs .lib-tab[data-mode="${settingsReturnView}"]`);
+    if (back) back.click();
+    else if (typeof showMedia === 'function') showMedia();
+    else setAppView(null);
 }
 
-function openClientSettingsModal() {
-    if (clientSettingsModal) {
-        renderManageDevices();
-        clientSettingsModal.style.display = 'flex';
-    }
+function toggleSettings() {
+    if (appView === 'settings') closeSettings();
+    else openSettings();
 }
 
-function closeClientSettingsModal() {
-    if (clientSettingsModal) {
-        clientSettingsModal.style.display = 'none';
-        stopAirPlayScan(); // Ensure scan stops when modal closes
-    }
+// Called by setAppView whenever Settings stops showing, however that happens (closed, or another tab picked)
+function leaveSettings() {
+    SETTINGS_TAB_HOOKS[settingsTab]?.leave?.();
+    stopS3StatusPolling();
 }
 
-function openAboutModal() {
-    if (aboutModal) aboutModal.style.display = 'flex';
-}
+// What used to open each dialog now opens its Settings tab
+const openServerSettingsModal = () => openSettings();
+const openClientSettingsModal = () => openSettings('servers');
+const openAboutModal = () => openSettings('about');
+const openConsoleModal = () => openSettings('logs');
+const openStatsModal = () => openSettings('stats');
+const openDbStatsModal = () => openSettings('dbstats');
+const openHiddenPhotosModal = () => openSettings('hidden');
+const closeServerSettingsModal = closeSettings;
+const closeClientSettingsModal = closeSettings;
 
-function closeAboutModal() {
-    if (aboutModal) aboutModal.style.display = 'none';
+// Everything the server tabs show, read each time Settings opens
+function loadServerSettingsData() {
+    loadDiscogsToken();
+    loadAcoustidKey();
+    loadYoutubeKey();
+    loadUsdaKey();
+    loadFuelFinderAccount();
+    loadGoogleHealthClient();
+    loadEmailSettings();
+    loadKeySources();
+    loadKeySharing();
+    if (typeof loadPeerLinkSettings === 'function') loadPeerLinkSettings();
+    loadCalendarSettings();
+    loadGamePlayerSettings();
+    startS3StatusPolling();
+    loadLocalStats();
+    checkForUpdates();
 }
 
 const playTagModal = document.getElementById('play-tag-modal');
@@ -4851,35 +4887,25 @@ async function playTag(tagName) {
     }
 }
 
+// Shows one Settings tab (its button's data-tab names its panel, settings-<tab>), stopping whatever
+// the tab being left had running and starting the new one's. btnEl is no longer needed.
 function switchSettingsTab(tab, btnEl) {
-    const modalContent = btnEl?.closest('.modal-content');
-    if (!modalContent) return;
-
-    // Stop scanning if switching away from airplay
-    const currentTab = modalContent.querySelector('.settings-tab.active')?.textContent.trim().toLowerCase();
-    if (currentTab === 'airplay' && tab.toLowerCase() !== 'airplay') {
-        stopAirPlayScan();
-    }
-
-    // Update tab buttons
-    modalContent.querySelectorAll('.settings-tab').forEach(btn => {
-        btn.classList.toggle('active', (btn.dataset.tab || btn.textContent.trim().toLowerCase()) === tab.toLowerCase());
+    tab = String(tab).toLowerCase();
+    if (appView !== 'settings') { openSettings(tab); return; }
+    if (!document.getElementById(`settings-${tab}`)) tab = 'general';
+    if (tab !== settingsTab) SETTINGS_TAB_HOOKS[settingsTab]?.leave?.();
+    settingsTab = tab;
+    serverSettingsModal.querySelectorAll('.settings-tab').forEach(btn => {
+        const on = btn.dataset.tab === tab;
+        btn.classList.toggle('active', on);
+        btn.setAttribute('aria-selected', on ? 'true' : 'false');
     });
-    // Update panels
-    modalContent.querySelectorAll('.settings-panel').forEach(panel => {
+    serverSettingsModal.querySelectorAll('.settings-panel').forEach(panel => {
         panel.classList.toggle('active', panel.id === `settings-${tab}`);
     });
-
-    // Auto-trigger AirPlay scan when entering the tab
-    if (tab.toLowerCase() === 'airplay') {
-        startAirPlayScan();
-    }
-
-    if (tab.toLowerCase() === 'tools') loadToolsStatus();
-    if (tab.toLowerCase() === 'startup') loadStartupSettings();
-    if (tab.toLowerCase() === 'smarthome') loadPlugSettings();
-    if (tab.toLowerCase() === 'peerlink') loadPeerLinkSettings();
-    if (tab.toLowerCase() === 'tags') loadTagSettings();
+    serverSettingsModal.querySelector('.manage-list-container').scrollTop = 0;
+    serverSettingsModal.querySelector('.settings-tab.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    SETTINGS_TAB_HOOKS[tab]?.enter?.();
 }
 
 // Settings → Tags: every tag with how many files have it, to correct a name or delete it everywhere
@@ -6007,51 +6033,76 @@ async function setHome(type = 'music') {
     updateHomeButtons();
 }
 
+// The slideshow shows photos from one or more folders, on any servers (Settings → Slideshow lists them)
+const slideshowFolderList = () => screensaverConfig?.folders
+    || (screensaverConfig?.serverUdn && screensaverConfig?.objectId ? [screensaverConfig] : []);
+const isSlideshowFolder = (udn, objectId) => slideshowFolderList().some(f => f.serverUdn === udn && String(f.objectId) === String(objectId));
+
+// Sends a change to the slideshow's folders ({ add }, { remove } or { folders }) and keeps the reply
+async function changeSlideshowFolders(change) {
+    const response = await fetch('/api/settings/screensaver', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(change)
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || 'Failed to save settings');
+    screensaverConfig = data;
+    updateHomeButtons();
+    renderSlideshowFolders();
+    return data;
+}
+
+// The media browser's "Add to Slideshow" / "Remove from Slideshow": the folder being browsed
 async function setScreensaver() {
     if (!selectedServerUdn) return;
-    if (document.getElementById('btn-set-screensaver')?.classList.contains('disabled')) return;
-
-    // Use current folder
     const currentFolder = browsePath[browsePath.length - 1];
     if (!currentFolder) return;
-
+    const folder = {
+        serverUdn: selectedServerUdn,
+        objectId: currentFolder.id,
+        pathName: currentFolder.title,
+        path: browsePath.slice(1).map(p => p.title).join(' / ') || currentFolder.title,
+    };
+    const removing = isSlideshowFolder(folder.serverUdn, folder.objectId);
+    document.querySelectorAll('.dropdown-menu.active').forEach(d => d.classList.remove('active'));
     try {
-        const response = await fetch('/api/settings/screensaver', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                serverUdn: selectedServerUdn,
-                objectId: currentFolder.id,
-                pathName: currentFolder.title
-            })
-        });
-
-        if (!response.ok) throw new Error('Failed to save settings');
-
-        screensaverConfig = { serverUdn: selectedServerUdn, objectId: currentFolder.id };
-
-        // Visual feedback
-        const btn = document.getElementById('btn-set-screensaver');
-        if (btn) {
-            const originalContent = btn.innerHTML;
-            btn.innerHTML = `
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#4ade80" stroke-width="2">
-                    <polyline points="20 6 9 17 4 12"></polyline>
-                </svg>
-                SS Set!
-            `;
-            btn.style.color = '#4ade80';
-            setTimeout(() => {
-                btn.innerHTML = originalContent;
-                btn.style.color = '';
-            }, 2000);
-        }
-
+        await changeSlideshowFolders(removing ? { remove: folder } : { add: folder });
+        const n = slideshowFolderList().length;
+        showToast(removing ? `Removed "${folder.pathName}" from the slideshow`
+            : `Added "${folder.pathName}" to the slideshow${n > 1 ? ` (${n} folders)` : ''}`, 'success', 2500);
     } catch (err) {
-        console.error('Failed to set screensaver:', err);
-        showToast('Failed to set screensaver source');
+        console.error('Failed to change the slideshow folders:', err);
+        showToast(err.message);
     }
-    updateHomeButtons();
+}
+
+// Settings → Slideshow: the folders, with where each is and a button to take it out
+function renderSlideshowFolders() {
+    const list = document.getElementById('slideshow-folders-list');
+    if (!list) return;
+    const folders = slideshowFolderList();
+    const serverName = udn => (currentDevices || []).find(d => d.udn === udn)?.friendlyName || 'A server that isn\'t on the network';
+    list.innerHTML = folders.length ? folders.map((f, i) => `
+        <div class="slideshow-folder-row">
+            <div class="slideshow-folder-text">
+                <span class="slideshow-folder-path">${escapeHtml(f.path || f.pathName || f.objectId)}</span>
+                <span class="settings-hint">${escapeHtml(serverName(f.serverUdn))}</span>
+            </div>
+            <button type="button" class="btn-control btn-small" onclick="removeSlideshowFolder(${i})"
+                ${folders.length === 1 ? 'disabled title="The slideshow needs at least one folder"' : 'title="Take this folder out of the slideshow"'}>Remove</button>
+        </div>`).join('')
+        : '<p class="settings-hint">No folders yet.</p>';
+}
+
+async function removeSlideshowFolder(i) {
+    const folder = slideshowFolderList()[i];
+    if (!folder) return;
+    try {
+        await changeSlideshowFolders({ remove: folder });
+    } catch (err) {
+        showToast(err.message);
+    }
 }
 
 
@@ -6139,9 +6190,10 @@ document.fonts?.ready.then(updateTabOverflow); // the tabs widen once the web fo
 // Calendar and Recipes tabs are full views that take the place of the browser/player
 // layout. appView is the one showing, or null for the normal layout.
 let appView = null;
-const APP_VIEWS = { calendar: 'calendar-view', recipes: 'recipes-view', smarthome: 'smarthome-view', energy: 'energy-view', petrol: 'petrol-view', health: 'health-view', games: 'games-view', alarms: 'alarms-view', passwords: 'passwords-view', inventory: 'inventory-view' };
+const APP_VIEWS = { calendar: 'calendar-view', recipes: 'recipes-view', smarthome: 'smarthome-view', energy: 'energy-view', petrol: 'petrol-view', health: 'health-view', games: 'games-view', alarms: 'alarms-view', passwords: 'passwords-view', inventory: 'inventory-view', settings: 'settings-view' };
 
 function setAppView(view) {
+    if (appView === 'settings' && view !== 'settings') leaveSettings();
     appView = view;
     for (const [name, id] of Object.entries(APP_VIEWS)) document.getElementById(id).hidden = name !== view;
     document.querySelector('.main-layout').hidden = !!view;
@@ -10211,9 +10263,7 @@ function updateHomeButtons() {
     const isAtMusicHome = checkHome('music');
     const isAtPhotoHome = checkHome('photo');
     const isAtVideoHome = checkHome('video');
-    const isAtScreensaver = currentFolder && screensaverConfig &&
-        screensaverConfig.serverUdn === selectedServerUdn &&
-        screensaverConfig.objectId === currentFolder.id;
+    const isAtScreensaver = !!currentFolder && isSlideshowFolder(selectedServerUdn, currentFolder.id);
 
     if (btnSetMusicHome) {
         if (isAtMusicHome) {
@@ -10246,13 +10296,9 @@ function updateHomeButtons() {
     }
 
     if (btnSetScreensaver) {
-        if (isAtScreensaver) {
-            btnSetScreensaver.classList.add('disabled');
-            btnSetScreensaver.title = "Already Screensaver Source";
-        } else {
-            btnSetScreensaver.classList.remove('disabled');
-            btnSetScreensaver.title = "Use this folder for Screensaver";
-        }
+        const label = btnSetScreensaver.querySelector('.slideshow-folder-label');
+        if (label) label.textContent = isAtScreensaver ? 'Remove from Slideshow' : 'Add to Slideshow';
+        btnSetScreensaver.title = isAtScreensaver ? 'Take this folder out of the slideshow' : 'Add this folder to the slideshow';
     }
 
     if (btnGoMusicHome) {
@@ -10326,6 +10372,7 @@ async function init() {
         const res = await fetch('/api/settings/screensaver');
         if (res.ok) {
             screensaverConfig = await res.json();
+            renderSlideshowFolders();
         }
     } catch (e) { console.warn('Failed to fetch screensaver settings'); }
 
@@ -10425,15 +10472,6 @@ function toggleBrowserMenu(event) {
         }
         dropdown.classList.toggle('active');
     }
-}
-
-function toggleLogoMenu(event) {
-    if (event) event.stopPropagation();
-    const dropdown = document.getElementById('logo-dropdown');
-    if (!dropdown) return;
-    const wasActive = dropdown.classList.contains('active');
-    document.querySelectorAll('.dropdown-menu.active').forEach(d => d.classList.remove('active'));
-    if (!wasActive) dropdown.classList.add('active');
 }
 
 init();
@@ -10854,7 +10892,7 @@ async function fetchServerLogs() {
         const logs = data.logs || [];
         const ssdp = data.ssdp || {};
 
-        if (document.getElementById('console-modal').style.display === 'flex') {
+        if (settingsTabOpen('logs')) {
             renderSSDPRegistry(ssdp);
         }
 
@@ -10870,7 +10908,7 @@ async function fetchServerLogs() {
                 window.appLogs.push(log);
                 if (window.appLogs.length > 1000) window.appLogs.shift();
 
-                if (document.getElementById('console-modal').style.display === 'flex') {
+                if (settingsTabOpen('logs')) {
                     appendLogToUI(log);
                 }
             });
@@ -11038,22 +11076,15 @@ function toggleSSDPRow(rowId) {
 
 let dbStatsRefreshTimer = null;
 
-function closeDbStatsModal() {
-    clearTimeout(dbStatsRefreshTimer);
-    const modal = document.getElementById('db-stats-modal');
-    if (modal) modal.style.display = 'none';
-}
-
-function openDbStatsModalIfVisible() {
-    const modal = document.getElementById('db-stats-modal');
-    if (modal && modal.style.display !== 'none') openDbStatsModal(true);
+function loadDbStatsIfVisible() {
+    if (settingsTabOpen('dbstats')) loadDbStats(true);
 }
 
 async function rebuildLibraryIndex(udn) {
     try {
         await fetch(`/api/library-index/${encodeURIComponent(udn)}/rebuild`, { method: 'POST' });
     } catch (e) { console.error('Rebuild index failed:', e); }
-    openDbStatsModal(true);
+    loadDbStats(true);
 }
 
 async function clearNonOfficialVideos() {
@@ -11067,14 +11098,13 @@ async function clearNonOfficialVideos() {
     } catch (e) {
         showToast('Failed to clear: ' + e.message, 'error', 4000);
     }
-    openDbStatsModal(true);
+    loadDbStats(true);
 }
 
-async function openDbStatsModal(refresh = false) {
-    const modal = document.getElementById('db-stats-modal');
+// Settings → Database Stats
+async function loadDbStats(refresh = false) {
     const body = document.getElementById('db-stats-body');
-    if (!modal || !body) return;
-    modal.style.display = 'flex';
+    if (!body) return;
     if (!refresh) body.innerHTML = '<div class="empty-state">Loading...</div>';
     try {
         const [res, idxRes] = await Promise.all([fetch('/api/db-stats'), fetch('/api/library-index/status')]);
@@ -11084,7 +11114,7 @@ async function openDbStatsModal(refresh = false) {
         body.innerHTML = renderDbStats(d);
         // Keep the panel current while an index is being built
         clearTimeout(dbStatsRefreshTimer);
-        if (d.indexServers.some(sv => sv.building)) dbStatsRefreshTimer = setTimeout(openDbStatsModalIfVisible, 3000);
+        if (d.indexServers.some(sv => sv.building)) dbStatsRefreshTimer = setTimeout(loadDbStatsIfVisible, 3000);
     } catch (e) {
         body.innerHTML = `<div class="empty-state">Failed to load: ${escapeHtml(e.message)}</div>`;
     }
@@ -11187,27 +11217,16 @@ function renderDbStats(d) {
         <div class="db-stats-path">${escapeHtml(f.path)}</div>`;
 }
 
-function openConsoleModal() {
-    const modal = document.getElementById('console-modal');
-    if (modal) {
-        modal.style.display = 'flex';
-        renderLogs();
-        fetchServerLogs(); // Initial fetch
-        if (!consolePollInterval) {
-            consolePollInterval = setInterval(fetchServerLogs, 2000);
-        }
-    }
+// Settings → Logs: polled while the tab is showing
+function startConsoleLogs() {
+    renderLogs();
+    fetchServerLogs(); // Initial fetch
+    if (!consolePollInterval) consolePollInterval = setInterval(fetchServerLogs, 2000);
 }
 
-function closeConsoleModal() {
-    const modal = document.getElementById('console-modal');
-    if (modal) {
-        modal.style.display = 'none';
-        if (consolePollInterval) {
-            clearInterval(consolePollInterval);
-            consolePollInterval = null;
-        }
-    }
+function stopConsoleLogs() {
+    clearInterval(consolePollInterval);
+    consolePollInterval = null;
 }
 
 // Log type filter: 'ALL' shows everything except DEBUG (which is noisy), otherwise one category.
@@ -13201,6 +13220,7 @@ async function saveShoppingEmail() {
 }
 
 function applySlideshowSettings({ slideshowIdleSeconds, slideshowPhotoSeconds, slideshowVideos, slideshowSky, slideshowTicker }) {
+    renderSlideshowFolders();
     document.getElementById('slideshow-idle-input').value = slideshowIdleSeconds;
     document.getElementById('slideshow-photo-input').value = slideshowPhotoSeconds;
     if (slideshowVideos) {
@@ -13823,11 +13843,7 @@ async function setUpdateChannel(channel) {
 }
 
 function openUpdatesSettings() {
-    document.querySelectorAll('.dropdown-menu.active').forEach(m => m.classList.remove('active'));
-    openServerSettingsModal();
-    const tab = [...document.querySelectorAll('#server-settings-modal .settings-tab')]
-        .find(b => b.textContent.trim().toLowerCase() === 'updates');
-    if (tab) switchSettingsTab('updates', tab);
+    openSettings('updates');
 }
 
 async function performUpdate() {
@@ -15352,10 +15368,7 @@ function deletePlugSchedule(id) {
 }
 
 function openPlugSettings() {
-    openClientSettingsModal();
-    const tab = [...document.querySelectorAll('#client-settings-modal .settings-tab')]
-        .find(b => b.dataset.tab === 'smarthome');
-    if (tab) switchSettingsTab('smarthome', tab);
+    openSettings('smarthome');
 }
 
 // Devices → Smart Home: everything found, with names, hiding and the TP-Link login.
@@ -15585,10 +15598,7 @@ async function saveFuelFinderAccount(btn) {
 }
 
 function openFuelFinderSettings() {
-    openServerSettingsModal();
-    const tab = [...document.querySelectorAll('#server-settings-modal .settings-tab')]
-        .find(b => b.textContent.trim().toLowerCase() === 'integrations');
-    if (tab) switchSettingsTab('integrations', tab);
+    openSettings('integrations');
     document.getElementById('fuel-finder-settings').scrollIntoView({ block: 'center' });
 }
 
@@ -16724,10 +16734,7 @@ async function saveGoogleHealthClient(btn) {
 }
 
 function openGoogleHealthSettings() {
-    openServerSettingsModal();
-    const tab = [...document.querySelectorAll('#server-settings-modal .settings-tab')]
-        .find(b => b.textContent.trim().toLowerCase() === 'integrations');
-    if (tab) switchSettingsTab('integrations', tab);
+    openSettings('integrations');
     document.getElementById('google-health-settings').scrollIntoView({ block: 'center' });
 }
 
@@ -16889,20 +16896,6 @@ async function disconnectHomeConnect() {
 }
 
 // Stats Modal logic
-async function openStatsModal() {
-    const modal = document.getElementById('stats-modal');
-    if (modal) {
-        modal.style.display = 'flex';
-        await fetchStats();
-    }
-}
-
-function closeStatsModal() {
-    const modal = document.getElementById('stats-modal');
-    if (modal) {
-        modal.style.display = 'none';
-    }
-}
 
 function switchStatsTab(tab) {
     const tracksBtn = document.getElementById('tab-stats-tracks');
@@ -16973,13 +16966,12 @@ function photoGridThumbUrl(url) {
     return url.includes('/local-files/') ? `/api/thumb?w=240&uri=${encodeURIComponent(url)}` : mediaUrl(url);
 }
 
-async function openHiddenPhotosModal() {
-    const modal = document.getElementById('hidden-photos-modal');
+// Settings → Hidden Photos
+async function loadHiddenPhotos() {
     const grid = document.getElementById('hidden-photos-grid');
-    if (!modal || !grid) return;
-    document.querySelectorAll('.dropdown-menu.active').forEach(d => d.classList.remove('active'));
-    modal.style.display = 'flex';
+    if (!grid) return;
     closeHiddenPhotoViewer();
+    document.removeEventListener('keydown', onHiddenPhotosKey);
     grid.innerHTML = '<div class="empty-state">Loading...</div>';
     document.getElementById('hidden-photos-count').textContent = '';
     document.addEventListener('keydown', onHiddenPhotosKey);
@@ -17000,16 +16992,14 @@ async function openHiddenPhotosModal() {
     if (hiddenPhotosObserver) hiddenPhotosObserver.disconnect();
     hiddenPhotosObserver = new IntersectionObserver(entries => {
         if (entries.some(e => e.isIntersecting)) renderMoreHiddenPhotos();
-    }, { root: document.getElementById('hidden-photos-body'), rootMargin: '600px' });
+    }, { root: document.querySelector('#settings-view .manage-list-container'), rootMargin: '600px' });
     hiddenPhotosObserver.observe(document.getElementById('hidden-photos-more'));
 }
 
-function closeHiddenPhotosModal() {
+function leaveHiddenPhotos() {
     closeHiddenPhotoViewer();
     if (hiddenPhotosObserver) { hiddenPhotosObserver.disconnect(); hiddenPhotosObserver = null; }
     document.removeEventListener('keydown', onHiddenPhotosKey);
-    const modal = document.getElementById('hidden-photos-modal');
-    if (modal) modal.style.display = 'none';
     document.getElementById('hidden-photos-grid').innerHTML = '';
     hiddenPhotos = [];
 }
@@ -17133,7 +17123,7 @@ async function deleteAllHiddenPhotos() {
         showToast('Failed to delete: ' + e.message, 'error', 4000);
     }
     btn.disabled = false;
-    openHiddenPhotosModal(); // reload whatever is left
+    loadHiddenPhotos(); // reload whatever is left
 }
 
 // The local library's hidden photos are saved by path alone ("/local-files/..."); any other key is another server's
@@ -17159,7 +17149,7 @@ async function forgetNonLocalHiddenPhotos() {
         showToast('Failed to forget them: ' + e.message, 'error', 4000);
     }
     btn.disabled = false;
-    openHiddenPhotosModal(); // reload whatever is left
+    loadHiddenPhotos(); // reload whatever is left
 }
 
 function openHiddenPhotoViewer(index) {
@@ -17202,7 +17192,7 @@ function closeHiddenPhotoViewer() {
 function onHiddenPhotosKey(e) {
     if (e.target.matches?.('input, textarea')) return;
     const viewing = hiddenPhotoViewerIndex >= 0;
-    if (e.key === 'Escape') { e.preventDefault(); viewing ? closeHiddenPhotoViewer() : closeHiddenPhotosModal(); }
+    if (e.key === 'Escape' && viewing) { e.preventDefault(); closeHiddenPhotoViewer(); }
     else if (viewing && e.key === 'ArrowLeft') stepHiddenPhotoViewer(-1);
     else if (viewing && e.key === 'ArrowRight') stepHiddenPhotoViewer(1);
     else if (viewing && (e.key === 'u' || e.key === 'U')) unhideHiddenPhoto(hiddenPhotoViewerIndex);
@@ -17495,8 +17485,7 @@ function renderGamePlayers() {
 }
 
 function openGamePlayerSettings() {
-    openServerSettingsModal();
-    switchSettingsTab('games', serverSettingsModal.querySelector('.settings-tab[onclick*="\'word\'"]'));
+    openSettings('games');
 }
 
 // revealLast flips the tiles of the guess just made, and holds back its keyboard colours till they've turned.

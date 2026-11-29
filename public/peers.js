@@ -348,7 +348,7 @@ async function loadPeerLinkSettings() {
 
 // While Settings → Peer Link is open, keep both lists up to date: a connection made or removed by
 // the other server shows here without reopening it
-const peerLinkPanelOpen = () => document.getElementById('server-settings-modal')?.style.display === 'flex'
+const peerLinkPanelOpen = () => document.getElementById('settings-view')?.hidden === false
     && document.getElementById('settings-peerlink')?.classList.contains('active');
 let peerLinkPollSig = '';
 setInterval(async () => {
@@ -472,7 +472,7 @@ async function openPeerInMedia(p) {
     if (!currentDevices.some(d => d.udn === p.udn && d.isServer)) {
         return showToast(`${p.name} doesn't share media (it may need updating)`);
     }
-    if (document.getElementById('server-settings-modal').style.display === 'flex') closeServerSettingsModal();
+    if (document.getElementById('settings-view')?.hidden === false) closeSettings();
     selectServer(p.udn);
 }
 

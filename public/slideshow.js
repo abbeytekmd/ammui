@@ -73,6 +73,13 @@ class Slideshow {
         this.resumeIndex = -1;
         this.resumeUrl = null;
         this.resumeMode = null;
+        // Only photos with these tags: { tags: [...], match: 'any' | 'all' }, kept on this device
+        this.tagFilter = { tags: [], match: 'any' };
+        try {
+            const saved = JSON.parse(localStorage.getItem('slideshowTagFilter'));
+            if (Array.isArray(saved?.tags)) this.tagFilter = { tags: saved.tags.filter(t => typeof t === 'string'), match: saved.match === 'all' ? 'all' : 'any' };
+        } catch (e) { /* none saved */ }
+        this.tagsOpen = false; // the Tags panel is showing; the slideshow is paused under it
         this.listVersion = null; // server delete-version of this.items when it came from a Day/Recent/Favs list, else null
         this.browserOpen = false; // grid of this.items is showing; the slideshow is paused under it
         this.ticker = null; // the news ticker's settings (slideshowTicker)
@@ -496,6 +503,7 @@ class Slideshow {
         console.log('[SLIDESHOW] Stopping...');
         this._browserCurrentHidden = false;
         this.closeBrowser();
+        if (this.tagsOpen) { this.tagsOpen = false; document.getElementById('ss-tags').style.display = 'none'; }
         this.isActive = false;
         this.hideSky(true);
         this.sunsetHandled = null;
@@ -503,11 +511,11 @@ class Slideshow {
         this.stopVideo();
         this.slideIsVideo = false;
         if (typeof updateSsLyricsVisibility === 'function') updateSsLyricsVisibility();
-        if ((this.mode === 'onThisDay' || this.mode === 'recent' || this.mode === 'favourites') && this.items.length > 0 && this.index >= 0) {
+        if (this.isListMode() && this.items.length > 0 && this.index >= 0) {
             const currentItem = this.items[this.index];
             this.resumeUrl = currentItem ? (currentItem.uri || currentItem.res) : null;
             this.resumeIndex = this.index;
-            this.resumeMode = this.mode;
+            this.resumeMode = this.listKey();
             this.resumeOrder = this.items;
         } else {
             this.resumeIndex = -1;
@@ -705,6 +713,7 @@ class Slideshow {
                     isVideo: !!item.isVideo,
                     liveVideo: item.liveVideo || null,
                     manualRotation: manualRotations[item.key || originalUrl] || 0,
+                    serverUdn: item.serverUdn,
                     folderId: item.folderId || (browsePath.length > 0 ? browsePath[browsePath.length - 1].id : '0'),
                     folderTitle: item.folderTitle || (browsePath.length > 0 ? browsePath[browsePath.length - 1].title : 'Library')
                 };
@@ -732,14 +741,14 @@ class Slideshow {
                     this.updateModeUI();
                     return this.next();
                 }
-            } else if (this.mode === 'onThisDay' || this.mode === 'recent' || this.mode === 'favourites') {
+            } else if (this.isListMode()) {
                 // Load all matching photos into items array and cycle sequentially
-                const listRes = await fetch(`/api/slideshow/list?mode=${this.mode}`);
+                const listRes = await fetch(this.listUrl());
                 if (listRes.ok) {
                     const items = await listRes.json();
                     if (items.length > 0) {
                         clearTimeout(this._modeRetryTimer);
-                        const resuming = this.resumeMode === this.mode;
+                        const resuming = this.resumeMode === this.listKey();
                         // Shuffle once; when resuming, keep the order already being cycled
                         this.items = this.shuffleInto(resuming ? (this.resumeOrder || []) : [], items, resuming ? this.resumeUrl : null);
                         this.listVersion = this.listVersionOf(listRes, 0);
@@ -765,14 +774,15 @@ class Slideshow {
                     }
                 }
                 // Keep the selected mode — just wait if preparing, or show toast if no photos
-                const labels = { onThisDay: 'Day', recent: 'Recent', favourites: 'Favs' };
+                const labels = { onThisDay: 'Day', recent: 'Recent', favourites: 'Favs', all: 'Tagged' };
                 const label = labels[this.mode] || this.mode;
                 if (listRes.status === 503) {
                     showToast(`Preparing ${label} mode…`, 'info', 3000);
                     clearTimeout(this._modeRetryTimer);
                     this._modeRetryTimer = setTimeout(() => { if (this.isActive) this.next(); }, 5000);
                 } else {
-                    showToast(`No photos for ${label}`, 'info', 3000);
+                    showToast(this.tagFilter.tags.length ? `No ${this.mode === 'all' ? '' : label + ' '}photos with ${this.tagFilter.match === 'all' ? 'all of' : 'any of'} those tags`
+                        : `No photos for ${label}`, 'info', 3000);
                 }
                 return; // Keep current slide, don't advance
             } else {
@@ -799,7 +809,7 @@ class Slideshow {
             const { version } = await vRes.json();
             if (version === this.listVersion) return;
 
-            const listRes = await fetch(`/api/slideshow/list?mode=${this.mode}`);
+            const listRes = await fetch(this.listUrl());
             // 404 = nothing left in this mode; anything else (e.g. 503 while the server
             // rebuilds its cache) keeps the current list and retries on the next slide
             if (!listRes.ok && listRes.status !== 404) return;
@@ -1530,6 +1540,26 @@ class Slideshow {
         }, 420);
     }
 
+    // Day, Recent and Favs come as a whole list, cycled in a shuffled order, as does All with a tag filter
+    isListMode() {
+        return this.mode === 'onThisDay' || this.mode === 'recent' || this.mode === 'favourites'
+            || (this.mode === 'all' && this.tagFilter.tags.length > 0);
+    }
+
+    // What a list is of, so one kept to resume is only reused for the same mode and tags
+    listKey() {
+        return `${this.mode}|${this.tagFilter.match}|${this.tagFilter.tags.join(',')}`;
+    }
+
+    listUrl() {
+        const params = new URLSearchParams({ mode: this.mode });
+        if (this.mode !== 'nowPlaying') {
+            for (const t of this.tagFilter.tags) params.append('tag', t);
+            if (this.tagFilter.tags.length) params.set('match', this.tagFilter.match);
+        }
+        return `/api/slideshow/list?${params}`;
+    }
+
     toggleMode() {
         clearTimeout(this._modeRetryTimer);
         const modes = ['all', 'onThisDay', 'recent', 'favourites', 'nowPlaying'];
@@ -1547,6 +1577,11 @@ class Slideshow {
             this.modeLabel.textContent = labels[this.mode] || 'All';
             this.modeLabel.classList.toggle('long', this.modeLabel.textContent.length > 4);
         }
+        const tagsBtn = document.getElementById('btn-ss-tags');
+        const n = this.tagFilter.tags.length;
+        if (tagsBtn) tagsBtn.classList.toggle('active', n > 0 && this.mode !== 'nowPlaying');
+        const tagsLabel = document.getElementById('ss-tags-label');
+        if (tagsLabel) tagsLabel.textContent = n ? `Tags (${n})` : 'Tags';
         const retryBtn = document.getElementById('btn-ss-retry-art');
         if (retryBtn) retryBtn.style.display = this.mode === 'nowPlaying' ? '' : 'none';
         if (typeof updateSsLyricsVisibility === 'function') updateSsLyricsVisibility();
@@ -1658,9 +1693,10 @@ class Slideshow {
         browserViewMode = 'grid';
         localStorage.setItem('browserViewMode', 'grid');
 
-        // Select the server (use the one from screensaver config or current)
-        if (screensaverConfig && screensaverConfig.serverUdn) {
-            selectedServerUdn = screensaverConfig.serverUdn;
+        // Select the photo's server (its folder may be on any of the slideshow's servers)
+        const photoServer = data.serverUdn || screensaverConfig?.serverUdn;
+        if (photoServer) {
+            selectedServerUdn = photoServer;
             localStorage.setItem('selectedServerUdn', selectedServerUdn);
         }
 
@@ -1737,7 +1773,7 @@ class Slideshow {
         if (this.interval) clearInterval(this.interval); // paused while browsing
         if (this.videoShowing) this.video.pause();
 
-        const labels = { onThisDay: 'Day', recent: 'Recent', favourites: 'Favs', custom: 'Custom' };
+        const labels = { onThisDay: 'Day', recent: 'Recent', favourites: 'Favs', custom: 'Custom', all: 'Tagged' };
         document.getElementById('ss-browser-title').textContent = labels[this.mode] || 'Slideshow';
         this.browserGrid = document.getElementById('ss-browser-grid');
         this.browserGrid.innerHTML = '';
@@ -1783,6 +1819,88 @@ class Slideshow {
         // The photo that was on screen got hidden: move on to the one that took its place
         if (this._browserCurrentHidden) this.next();
         else {
+            if (this.videoShowing && !this.video.ended) this.video.play().catch(() => { });
+            this.resetInterval();
+        }
+    }
+
+    // ─── Tags: show only photos with any (or all) of some tags ─────────────────
+    async openTags() {
+        if (!this.isActive || this.tagsOpen) return;
+        this.tagsOpen = true;
+        this._tagsBefore = this.listKey();
+        if (this.interval) clearInterval(this.interval); // paused while choosing
+        if (this.videoShowing) this.video.pause();
+        document.getElementById('ss-tags').style.display = 'flex';
+        this.renderTags(null);
+        try {
+            const res = await fetch('/api/tags/usage');
+            const data = await res.json();
+            // Tags on photos, then any already chosen that no photo has any more (so they can be taken off)
+            const tags = (data.tags || []).filter(t => t.photos > 0).map(t => ({ tag: t.tag, photos: t.photos }));
+            for (const t of this.tagFilter.tags) if (!tags.some(x => x.tag === t)) tags.push({ tag: t, photos: 0 });
+            if (this.tagsOpen) this.renderTags([{ tag: 'fav', photos: null, label: 'Favourites' }, ...tags]);
+        } catch (e) {
+            if (this.tagsOpen) document.getElementById('ss-tags-list').innerHTML = '<p class="ss-tags-empty">Couldn\'t load the tags.</p>';
+        }
+    }
+
+    renderTags(tags) {
+        if (tags) this._tagsAll = tags;
+        const list = document.getElementById('ss-tags-list');
+        const chosen = new Set(this.tagFilter.tags);
+        document.querySelectorAll('#ss-tags-match button').forEach(b => {
+            const on = b.dataset.match === this.tagFilter.match;
+            b.classList.toggle('active', on);
+            b.setAttribute('aria-pressed', on ? 'true' : 'false');
+        });
+        document.getElementById('ss-tags-clear').disabled = !chosen.size;
+        const n = chosen.size;
+        document.getElementById('ss-tags-summary').textContent = !n ? 'Showing every photo'
+            : n === 1 ? 'Only photos with this tag'
+                : this.tagFilter.match === 'all' ? `Only photos with all ${n} tags` : `Only photos with any of these ${n} tags`;
+        if (!this._tagsAll) { list.innerHTML = '<span class="spinner"></span>'; return; }
+        if (this._tagsAll.length <= 1) { list.innerHTML = '<p class="ss-tags-empty">No photos are tagged yet.</p>'; return; }
+        list.innerHTML = this._tagsAll.map(t => `<button type="button" class="ss-tag-chip${chosen.has(t.tag) ? ' active' : ''}"
+            data-tag="${escapeHtml(t.tag)}" aria-pressed="${chosen.has(t.tag)}">${escapeHtml(t.label || t.tag)}${t.photos ? ` <span>${t.photos}</span>` : ''}</button>`).join('');
+        list.querySelectorAll('.ss-tag-chip').forEach(chip => chip.onclick = () => this.toggleTag(chip.dataset.tag));
+    }
+
+    saveTagFilter() {
+        try { localStorage.setItem('slideshowTagFilter', JSON.stringify(this.tagFilter)); } catch (e) { /* not kept; fine */ }
+        this.renderTags();
+        this.updateModeUI();
+    }
+
+    toggleTag(tag) {
+        const tags = this.tagFilter.tags;
+        this.tagFilter.tags = tags.includes(tag) ? tags.filter(t => t !== tag) : [...tags, tag];
+        this.saveTagFilter();
+    }
+
+    setTagMatch(match) {
+        this.tagFilter.match = match === 'all' ? 'all' : 'any';
+        this.saveTagFilter();
+    }
+
+    clearTags() {
+        this.tagFilter.tags = [];
+        this.saveTagFilter();
+    }
+
+    // Closing applies the filter: a changed one starts the photos again from a fresh list
+    closeTags() {
+        if (!this.tagsOpen) return;
+        this.tagsOpen = false;
+        document.getElementById('ss-tags').style.display = 'none';
+        this._tagsAll = null;
+        if (!this.isActive) return;
+        if (this.listKey() !== this._tagsBefore) {
+            clearTimeout(this._modeRetryTimer);
+            this.items = [];
+            this.index = -1;
+            this.next();
+        } else {
             if (this.videoShowing && !this.video.ended) this.video.play().catch(() => { });
             this.resetInterval();
         }
@@ -2066,3 +2184,5 @@ function deleteCurrentPhoto() { if (slideshow) slideshow.delete(); }
 function toggleSlideshowSky() { if (slideshow) slideshow.toggleSky(); }
 function openSlideshowBrowser() { if (slideshow) slideshow.openBrowser(); }
 function closeSlideshowBrowser() { if (slideshow) slideshow.closeBrowser(); }
+function openSlideshowTags() { if (slideshow) slideshow.openTags(); }
+function closeSlideshowTags() { if (slideshow) slideshow.closeTags(); }
