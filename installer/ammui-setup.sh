@@ -137,6 +137,11 @@ pkg_names() {   # pkg_names tool
         certutil:dnf|certutil:yum) echo nss-tools ;;
         certutil:pacman)    echo nss ;;
         certutil:zypper)    echo mozilla-nss-tools ;;
+        idevice_id:pacman)  echo libimobiledevice ;;
+        idevice_id:zypper)  echo libimobiledevice-tools libimobiledevice-utils ;;
+        idevice_id:*)       echo libimobiledevice-utils ;;
+        ifuse:*)            echo ifuse ;;
+        usbmuxd:*)          echo usbmuxd ;;
     esac
 }
 
@@ -264,7 +269,7 @@ have_helper() { [ -x "$INSTALL_DIR/$1" ] || have "$1"; }
 
 install_helpers() {
     [ "${AMMUI_NO_EXTRAS:-}" = 1 ] && return
-    step 'Checking optional helpers (ffmpeg, yt-dlp, fpcalc)'
+    step 'Checking optional helpers (ffmpeg, yt-dlp, fpcalc, iPhone import)'
     local arch; arch="$(uname -m)"
 
     if have_helper ffmpeg && have_helper ffprobe; then info 'ffmpeg found.'
@@ -321,6 +326,20 @@ install_helpers() {
         fi
         if have_helper fpcalc; then info 'fpcalc installed.'
         else warn "fpcalc could not be installed. 'Identify with AcoustID' will be unavailable."; fi
+    fi
+
+    # Importing photos from an iPhone plugged in by USB: usbmuxd talks to the phone,
+    # libimobiledevice finds it and asks it to trust this computer, ifuse opens its photos
+    if have idevice_id && have idevicepair && have ifuse; then info 'iPhone import tools found.'
+    else
+        local t
+        for t in usbmuxd idevice_id ifuse; do
+            # shellcheck disable=SC2046
+            pkg_install $(pkg_names "$t")
+        done
+        hash -r
+        if have idevice_id && have idevicepair && have ifuse; then info 'iPhone import tools installed.'
+        else warn 'libimobiledevice/ifuse could not be installed. Importing from an iPhone plugged in by USB will be unavailable.'; fi
     fi
 }
 

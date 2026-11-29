@@ -68,8 +68,10 @@ import {
     listInventoryGroups, getInventoryGroup, saveInventoryGroup, deleteInventoryGroup,
     listInventoryItems, getInventoryItem, saveInventoryItem, setInventoryItemPicture, getInventoryItemPicture, deleteInventoryItem,
     getFacePeople, getFaceSamples, addFaceSamples, deleteFaceSample, deleteFacePerson, getFaceScan, setFaceScans, getPhotoHash, setPhotoHash,
+    getIphoneImports, addIphoneImport,
 } from './lib/db.js';
 import { useSecretKeyIn, encryptSecret, decryptSecret } from './lib/secret-box.js';
+import { createIphoneImporter } from './lib/iphone-import.js';
 import { PeerListener, PeerConnections, PeerError, derivePeerKey, DEFAULT_PEER_PORT, MIN_PEER_PASSWORD } from './lib/peer-link.js';
 import { GAMES_SERVICE, GAMES_SERVICE_VERSION, SNAPSHOT_DAYS, KEEP_MS as PEER_GAMES_KEEP_MS, gamesServiceRouter, GameResultsSync } from './lib/peer-services/games.js';
 import { MEDIA_SERVICE, MEDIA_SERVICE_VERSION, ShareRules, libraryTagIndex, cleanLibraryPath, mediaServiceRouter, PeerMediaServer, mountPeerMediaRoutes } from './lib/peer-services/media.js';
@@ -1878,6 +1880,13 @@ const EXTERNAL_TOOLS = [
     { id: 'npm', name: 'npm', cmd: ['npm', '--version'], shell: true,
       usedFor: 'Installing new packages during Update & Restart (comes with Node.js)',
       install: { win32: 'winget install OpenJS.NodeJS.LTS', other: 'sudo apt-get install npm' } },
+    // Windows reads a plugged-in iPhone itself; Linux needs these
+    { id: 'idevice_id', name: 'libimobiledevice', cmd: ['idevice_id', '--version'], platforms: ['linux'],
+      usedFor: 'Importing photos from an iPhone plugged in by USB (finding it and asking it to trust this computer)',
+      install: { other: 'sudo apt-get install libimobiledevice-utils usbmuxd' } },
+    { id: 'ifuse', name: 'ifuse', cmd: ['ifuse', '--version'], platforms: ['linux'],
+      usedFor: 'Importing photos from an iPhone plugged in by USB (opening its photos)',
+      install: { other: 'sudo apt-get install ifuse' } },
 ];
 
 // The file a no-shell spawn(name) would launch, searched the way Node does: each PATH entry
@@ -1905,7 +1914,7 @@ async function shellLookup(name) {
 }
 
 app.get('/api/tools/status', async (_req, res) => {
-    const tools = await Promise.all(EXTERNAL_TOOLS.map(async tool => {
+    const tools = await Promise.all(EXTERNAL_TOOLS.filter(t => !t.platforms || t.platforms.includes(process.platform)).map(async tool => {
         let found = false, version = '', error = '';
         const shellPaths = await shellLookup(tool.cmd[0]);
         // A shell-launched tool (npm) runs whatever the shell lookup finds first.
@@ -5229,31 +5238,13 @@ app.post('/api/upload-local-file', upload.single('file'), async (req, res) => {
         }
 
         if (isImage || isVideo) {
-            // Images go in the date-based picture tree; videos get the same
-            // date foldering but under their own local/videos root so they stay a
-            // separate library category, except a Live Photo's video, which goes beside its
-            // photo (the browser says when its photo is in the same upload, and which month folder
-            // the photo went to). detectPictureDate falls back to filename / folder-name dates when
-            // there's no readable EXIF, which is what we want for phone/WhatsApp names.
-            const hintSegments = relativePath.split(/[/\\]/).reverse();
-            const detected = await detectPictureDate(req.file.path, { hintFilename: filename, hintSegments, useBirthtime: false });
+            // The browser says when a video's photo is in the same upload, and which month
+            // folder the photo went to
             const photoDir = /^(\d{4}\/\d{2}|unknown-date)$/.test(req.body.photoDir || '') ? req.body.photoDir : null;
-            const dateDir = isVideo && photoDir ? photoDir : dateFolder(detected);
-            const live = isVideo && (req.body.livePhoto === '1' || hasPhotoBeside(path.join(localDir, 'pictures', dateDir), filename));
-            const rootSub = isVideo && !live ? 'videos' : 'pictures';
-
-            const finalDir = path.join(localDir, rootSub, dateDir);
-            if (!fs.existsSync(finalDir)) fs.mkdirSync(finalDir, { recursive: true });
-
-            const finalPath = path.join(finalDir, filename);
-            if (fs.existsSync(finalPath)) {
-                fs.unlinkSync(req.file.path);
-                return res.json({ success: true, filename, skipped: true, dateDir });
-            }
-
-            fs.renameSync(req.file.path, finalPath);
-            if (live) console.log(`[UPLOAD] Live Photo video ${filename} filed beside its photo`);
-            return res.json({ success: true, filename, type: live ? 'live' : isVideo ? 'video' : 'image', year: detected?.year, month: detected?.month, dateDir });
+            const result = await fileLocalMedia(req.file.path, filename, {
+                hintSegments: relativePath.split(/[/\\]/).reverse(), livePhoto: req.body.livePhoto === '1', photoDir,
+            });
+            return res.json({ success: true, filename, ...result });
 
         } else {
             let artist = 'Unknown Artist';
@@ -5292,6 +5283,78 @@ app.post('/api/upload-local-file', upload.single('file'), async (req, res) => {
         }
         res.status(500).json({ error: err.message });
     }
+});
+
+// Files a photo or video (a temp file) into the local library: pictures into local/pictures/YYYY/MM
+// by their date, videos the same under local/videos, except a Live Photo's video, which goes
+// beside its photo (`livePhoto`: its photo is in the same batch, `photoDir`: the month folder the
+// photo went to). detectPictureDate falls back to filename / folder-name dates when there's no
+// readable EXIF, which is what we want for phone/WhatsApp names. A file already there is skipped
+// (and the temp file removed). Answers { type, year, month, dateDir } or { skipped, dateDir }.
+async function fileLocalMedia(tempPath, filename, { hintSegments, livePhoto = false, photoDir = null } = {}) {
+    const localDir = path.join(__dirname, 'local');
+    const isVideo = VIDEO_EXTS.has(path.extname(filename).toLowerCase());
+    const detected = await detectPictureDate(tempPath, { hintFilename: filename, hintSegments, useBirthtime: false });
+    const dateDir = isVideo && livePhoto && photoDir ? photoDir : dateFolder(detected);
+    const live = isVideo && (livePhoto || hasPhotoBeside(path.join(localDir, 'pictures', dateDir), filename));
+
+    const finalDir = path.join(localDir, isVideo && !live ? 'videos' : 'pictures', dateDir);
+    if (!fs.existsSync(finalDir)) fs.mkdirSync(finalDir, { recursive: true });
+
+    const finalPath = path.join(finalDir, filename);
+    if (fs.existsSync(finalPath)) {
+        fs.unlinkSync(tempPath);
+        return { skipped: true, dateDir };
+    }
+
+    fs.renameSync(tempPath, finalPath);
+    if (live) console.log(`[UPLOAD] Live Photo video ${filename} filed beside its photo`);
+    return { type: live ? 'live' : isVideo ? 'video' : 'image', year: detected?.year, month: detected?.month, dateDir };
+}
+
+// ─── Importing from an iPhone plugged into this computer ────────────────────────────────────
+// Seen when it's plugged in; nothing is imported until someone says so (see lib/iphone-import.js)
+// Made on first use: the extension lists it needs are defined further down this file
+let iphoneImporterInstance = null;
+const iphoneImporter = () => iphoneImporterInstance ??= createIphoneImporter({
+    workDir: path.join(__dirname, 'uploads', 'iphone'),
+    mediaExts: new Set([...IMAGE_EXTS, ...VIDEO_EXTS]),
+    imageExts: IMAGE_EXTS,
+    videoExts: VIDEO_EXTS,
+    fileMedia: (tempPath, filename, opts) => fileLocalMedia(tempPath, filename, opts),
+    ledger: { get: getIphoneImports, add: addIphoneImport },
+    onImported: () => markDirty(SERVER_UDN, findDeviceByUdn),
+    log: msg => console.log(msg),
+});
+
+app.get('/api/iphone/status', (_req, res) => res.json(iphoneImporter().status()));
+
+app.post('/api/iphone/import', express.json(), async (req, res) => {
+    try {
+        await iphoneImporter().importFrom(req.body?.id);
+        res.json(iphoneImporter().status());
+    } catch (err) {
+        res.status(400).json({ error: err.message });
+    }
+});
+
+app.post('/api/iphone/rescan', express.json(), async (req, res) => {
+    try {
+        await iphoneImporter().rescan(req.body?.id);
+        res.json(iphoneImporter().status());
+    } catch (err) {
+        res.status(400).json({ error: err.message });
+    }
+});
+
+app.post('/api/iphone/cancel', (_req, res) => {
+    iphoneImporter().cancel();
+    res.json(iphoneImporter().status());
+});
+
+app.post('/api/iphone/dismiss', express.json(), (req, res) => {
+    iphoneImporter().dismiss(req.body?.id);
+    res.json(iphoneImporter().status());
 });
 
 app.post('/api/delete', express.json(), async (req, res) => {
@@ -7967,6 +8030,7 @@ function startServices() {
     scheduleS3Sync();
     scheduleUpdateChecks();
     startIndexScheduler(findDeviceByUdn);
+    iphoneImporter().start();
     smartHome.startBackgroundDiscovery();
     applyPeerListener();
     // What each connected server offers, and its name, can change when it's updated or renamed

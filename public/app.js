@@ -10729,6 +10729,173 @@ function closeUploadFolderModal() {
     document.getElementById('upload-folder-modal').style.display = 'none';
 }
 
+// ─── iPhone plugged into the server ─────────────────────────────────────────────────────────
+// The server notices a phone plugged in by USB and works out what on it hasn't been imported
+// yet; this asks whether to import it, then follows the import (which carries on on the server
+// if this page is closed). "Not now" goes for every screen, until the phone is plugged in again.
+const iphoneUi = {
+    view: null,          // null (closed), 'ask' or 'progress'
+    askingId: null,      // the phone being asked about
+    hiddenJob: null,     // startedAt of an import whose progress was closed while it ran
+    shownJob: null,      // startedAt of the import the progress view is showing
+    told: new Map(),     // phone id -> the last thing a toast said about it
+    timer: null,
+};
+
+async function pollIphone() {
+    if (document.hidden) return;
+    let status;
+    try {
+        const res = await fetch('/api/iphone/status');
+        if (!res.ok) return;
+        status = await res.json();
+    } catch { return; }
+    renderIphone(status);
+}
+
+function renderIphone(status) {
+    const job = status.job;
+    // The import shows on the screens that were asking about that phone (others carry on as they were)
+    const askedHere = iphoneUi.view === 'ask' && job?.deviceId === iphoneUi.askingId;
+    if (job && iphoneUi.hiddenJob !== job.startedAt && (iphoneUi.shownJob === job.startedAt || (job.running && askedHere))) {
+        showIphoneProgress(job);
+        return;
+    }
+    if (job && !job.running && iphoneUi.hiddenJob === job.startedAt) {
+        iphoneUi.hiddenJob = null;
+        showToast(`${job.deviceName}: ${job.imported.toLocaleString()} imported, ${job.skipped.toLocaleString()} already there, ${job.failed.toLocaleString()} failed`,
+            job.failed || job.error ? 'error' : 'success', 8000);
+    }
+    if (iphoneUi.view === 'progress') return; // a finished import stays up until it's closed
+
+    const present = new Set((status.devices || []).map(d => d.id));
+    for (const id of iphoneUi.told.keys()) if (!present.has(id)) iphoneUi.told.delete(id);
+
+    for (const d of status.devices || []) {
+        const note = !d.ready ? `${d.name} connected: ${d.message}` : d.error ? `${d.name}: ${d.error}` : '';
+        if (note && iphoneUi.told.get(d.id) !== note) showToast(note, d.error ? 'error' : 'info', 8000);
+        iphoneUi.told.set(d.id, note);
+    }
+
+    const offer = (status.devices || []).find(d => d.ready && !d.dismissed && d.newCount > 0);
+    if (iphoneUi.view === 'ask') {
+        if (!offer || offer.id !== iphoneUi.askingId) closeIphoneModal();
+        return;
+    }
+    // Not over the slideshow: it's asked once someone is using the screen
+    if (offer && !(typeof slideshow !== 'undefined' && slideshow?.isActive)) showIphoneAsk(offer, status.platform);
+}
+
+function showIphoneAsk(d, platform) {
+    iphoneUi.view = 'ask';
+    iphoneUi.askingId = d.id;
+    const n = d.newCount, total = d.total;
+    document.getElementById('iphone-title').textContent = `${d.name} connected`;
+    document.getElementById('iphone-ask-text').textContent =
+        `It has ${n.toLocaleString()} ${n === 1 ? 'photo or video' : 'photos and videos'} that ${n === 1 ? "hasn't" : "haven't"} been imported` +
+        (total > n ? ` (of ${total.toLocaleString()} on the phone)` : '') + '. Import them into the library?';
+    document.getElementById('iphone-ask-hint').textContent =
+        'Keep the iPhone plugged in and unlocked until it finishes.' +
+        (platform === 'win32' ? ' For the original HEIC photos rather than copies converted to JPEG, set Settings › Photos › Transfer to Mac or PC to Keep Originals on the iPhone.' : '');
+    document.getElementById('iphone-import-btn').disabled = false;
+    document.getElementById('iphone-ask').style.display = '';
+    document.getElementById('iphone-progress').style.display = 'none';
+    document.getElementById('iphone-modal').style.display = 'flex';
+}
+
+function showIphoneProgress(job) {
+    if (iphoneUi.view !== 'progress' || iphoneUi.shownJob !== job.startedAt) {
+        iphoneUi.view = 'progress';
+        iphoneUi.shownJob = job.startedAt;
+        document.getElementById('iphone-ask').style.display = 'none';
+        document.getElementById('iphone-progress').style.display = '';
+        document.getElementById('iphone-log').innerHTML = '';
+        document.getElementById('iphone-modal').style.display = 'flex';
+    }
+    document.getElementById('iphone-title').textContent =
+        `${job.running ? 'Importing from' : job.cancelled ? 'Stopped importing from' : 'Imported from'} ${job.deviceName}`;
+    document.getElementById('iphone-bar').style.width = `${job.total ? Math.round(job.done / job.total * 100) : 0}%`;
+    document.getElementById('iphone-current').textContent = job.running
+        ? (job.current ? `${job.done.toLocaleString()} of ${job.total.toLocaleString()}: ${job.current}` : 'Starting...')
+        : (job.error || 'Finished');
+    document.getElementById('iphone-stats').textContent =
+        `${job.imported.toLocaleString()} imported, ${job.skipped.toLocaleString()} already there, ${job.failed.toLocaleString()} failed`;
+    document.getElementById('iphone-stop').style.display = job.running ? '' : 'none';
+    const close = document.getElementById('iphone-close');
+    close.style.display = '';
+    close.textContent = job.running ? 'Hide' : 'Close';
+
+    const log = document.getElementById('iphone-log');
+    const wasAtBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 8;
+    const marks = { done: '✓', skipped: '—', failed: '✗' };
+    log.replaceChildren(...(job.log || []).map(e => {
+        const row = document.createElement('div');
+        row.className = `dl-${e.kind}`;
+        row.textContent = `${marks[e.kind] || ''} ${e.text}`;
+        row.style.cssText = 'font-size:14px;line-height:1.6;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:1px 0;flex-shrink:0;';
+        return row;
+    }));
+    if (wasAtBottom) log.scrollTop = log.scrollHeight;
+
+    // Follow it closely while it runs
+    clearTimeout(iphoneUi.fast);
+    if (job.running) iphoneUi.fast = setTimeout(pollIphone, 1000);
+}
+
+async function iphoneAction(action, body) {
+    try {
+        const res = await fetch(`/api/iphone/${action}`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || `Could not ${action}`);
+        return data;
+    } catch (err) {
+        showToast(err.message);
+        return null;
+    }
+}
+
+async function startIphoneImport() {
+    const btn = document.getElementById('iphone-import-btn');
+    btn.disabled = true;
+    const status = await iphoneAction('import', { id: iphoneUi.askingId });
+    btn.disabled = false;
+    if (!status) return closeIphoneModal();
+    iphoneUi.view = null;
+    renderIphone(status);
+}
+
+async function dismissIphoneImport() {
+    const id = iphoneUi.askingId;
+    closeIphoneModal();
+    await iphoneAction('dismiss', { id });
+}
+
+async function stopIphoneImport() {
+    const status = await iphoneAction('cancel');
+    if (status) renderIphone(status);
+}
+
+function closeIphoneModal() {
+    if (iphoneUi.view === 'progress') {
+        // Closing a running import only hides it; a finished one is done with
+        if (document.getElementById('iphone-stop').style.display !== 'none') iphoneUi.hiddenJob = iphoneUi.shownJob;
+        iphoneUi.shownJob = null;
+        if (selectedServerUdn === LOCAL_SERVER_UDN) {
+            const currentFolder = browsePath[browsePath.length - 1];
+            if (currentFolder) browse(selectedServerUdn, currentFolder.id);
+        }
+    }
+    iphoneUi.view = null;
+    iphoneUi.askingId = null;
+    document.getElementById('iphone-modal').style.display = 'none';
+}
+
+iphoneUi.timer = setInterval(pollIphone, 5000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) pollIphone(); });
+setTimeout(pollIphone, 2000);
+
 // Uploads files picked individually or a whole folder; the server files each one by its tags or date
 async function handleUpload(event) {
     const files = Array.from(event.target.files);

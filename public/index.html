@@ -2680,6 +2680,37 @@
         </div>
     </div>
 
+    <!-- iPhone plugged into the server: asks before importing, then shows the import -->
+    <div id="iphone-modal" class="modal-overlay" style="display: none;">
+        <div class="modal-content download-progress-modal-content" style="max-width: 460px;">
+            <div class="modal-header">
+                <h3 id="iphone-title">iPhone connected</h3>
+            </div>
+            <div id="iphone-ask" style="padding: 1.25rem 1.5rem 1.5rem; display: flex; flex-direction: column; gap: 1rem;">
+                <p id="iphone-ask-text" style="margin: 0;"></p>
+                <p id="iphone-ask-hint" class="settings-hint" style="margin: 0;"></p>
+                <div style="display: flex; gap: 0.75rem; justify-content: flex-end;">
+                    <button class="btn-control ghost" onclick="dismissIphoneImport()">Not now</button>
+                    <button class="btn-control" id="iphone-import-btn" onclick="startIphoneImport()">Import</button>
+                </div>
+            </div>
+            <div id="iphone-progress" style="display: none;">
+                <div class="download-progress-body">
+                    <div class="download-progress-bar-wrap">
+                        <div id="iphone-bar" class="iphone-bar"></div>
+                    </div>
+                    <div id="iphone-current" class="download-progress-current"></div>
+                    <div id="iphone-log" class="download-progress-log"></div>
+                </div>
+                <div class="modal-footer">
+                    <div id="iphone-stats" class="download-progress-stats"></div>
+                    <button id="iphone-stop" class="btn-control ghost" onclick="stopIphoneImport()">Stop</button>
+                    <button id="iphone-close" class="btn-modal-close" onclick="closeIphoneModal()" style="display: none;">Close</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- Console Log Modal -->
 
     <!-- Database Stats Modal -->

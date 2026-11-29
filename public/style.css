@@ -7142,8 +7142,8 @@ p.subtitle {
     color: var(--text-muted);
 }
 
-/* Folder upload progress bar */
-#upload-folder-bar {
+/* Folder upload and iPhone import progress bars */
+#upload-folder-bar, .iphone-bar {
     height: 100%;
     width: 0%;
     background: var(--primary);

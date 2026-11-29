@@ -12,6 +12,8 @@ coverage/
 .idea/
 .claude/
 local/
+# Uploads and iPhone imports on their way into local/
+uploads/
 cache/
 # HTTPS certificate authority and server keys (generated per machine)
 certs/
