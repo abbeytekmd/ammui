@@ -945,7 +945,7 @@ p.subtitle {
 
 .play-btn,
 .queue-btn {
-    opacity: 0;
+    /* Always showing, so a touchscreen with no mouse to hover with can see where to press */
     transition: all 0.2s ease;
     padding: 0.3rem 0.6rem;
     font-size: 0.7rem;
@@ -972,7 +972,6 @@ p.subtitle {
 }
 
 .burger-btn {
-    opacity: 0;
     transition: opacity 0.2s ease;
 }
 
@@ -1558,9 +1557,8 @@ p.subtitle {
     pointer-events: auto;
 }
 
-/* The buttons appear on hover; a favourite's heart is always there */
+/* A tile's buttons are always there, as on the rows */
 .playlist-items.grid-view .item-actions .btn-control {
-    opacity: 0;
     transition: all 0.2s ease;
 }
 
@@ -1719,7 +1717,6 @@ p.subtitle {
 }
 
 .delete-btn {
-    opacity: 0;
     transition: all 0.2s ease;
     padding: 0.3rem 0.6rem;
     font-size: 0.7rem;
@@ -3211,7 +3208,6 @@ p.subtitle {
     background: transparent;
     color: var(--text-muted);
     cursor: pointer;
-    opacity: 0;
     transition: opacity 0.15s;
 }
 
@@ -4385,7 +4381,6 @@ p.subtitle {
     border-radius: 0.4rem;
     color: var(--text-muted);
     cursor: pointer;
-    opacity: 0;
     transition: opacity 0.15s, background 0.15s;
 }
 
@@ -5257,7 +5252,6 @@ p.subtitle {
 }
 
 .download-btn {
-    opacity: 0;
     transition: all 0.2s ease;
     color: var(--text-muted);
 }
@@ -6996,7 +6990,7 @@ p.subtitle {
 
 /* Info Button Styles */
 .info-btn {
-    opacity: 0.6;
+    opacity: 0.85;
     transition: opacity 0.2s, color 0.2s;
 }
 
@@ -12609,11 +12603,10 @@ input:checked+.slider:before {
     text-align: center;
 }
 
-/* Rename and delete show on hover (always on touch screens, which can't hover) */
+/* Rename and delete are always showing, so a touchscreen can see where to press */
 .inventory-category-actions {
     display: flex;
     flex-shrink: 0;
-    opacity: 0;
     transition: opacity 0.15s;
 }
 
