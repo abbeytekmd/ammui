@@ -15618,7 +15618,8 @@ function showPetrol() {
     setPetrolFuel(petrolFuel, false);
     document.getElementById('petrol-radius').value = String(petrolRadius);
     petrolMap?.invalidateSize();
-    if (petrolPlace) refreshPetrol();
+    setPetrolPicking(false);
+    if (petrolPlace && petrolPlace.source !== 'picked') refreshPetrol();
     else locatePetrol();
 }
 
@@ -15648,6 +15649,7 @@ function devicePosition(fresh) {
 // Where this device is: the browser's location if it'll share it, else the location in the
 // slideshow settings, else wherever it was last found
 async function locatePetrol(fresh = false) {
+    setPetrolPicking(false);
     const status = document.getElementById('petrol-status');
     status.innerHTML = '<div class="energy-loading"><span class="spinner"></span>Finding where this device is…</div>';
     let place = null;
@@ -15697,7 +15699,8 @@ async function refreshPetrol() {
 async function loadPetrol() {
     const { lat, lon } = petrolPlace;
     try {
-        const res = await fetch(`/api/fuel?lat=${lat}&lon=${lon}&miles=${petrolRadius}`);
+        const pick = petrolPlace.source === 'picked' ? '&pick=1' : '';
+        const res = await fetch(`/api/fuel?lat=${lat}&lon=${lon}&miles=${petrolRadius}${pick}`);
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || res.statusText);
         petrolData = data;
@@ -15731,7 +15734,7 @@ function renderPetrol(data) {
     if (!data.stations) {
         body.hidden = true;
         status.innerHTML = data.loading
-            ? '<div class="energy-loading"><span class="spinner"></span>Finding the petrol stations around here. The first time in a new area takes a minute or two…</div>'
+            ? '<div class="energy-loading"><span class="spinner"></span>Reading every petrol station in the UK. This only happens the first time and takes a minute or two…</div>'
             : `Couldn't get petrol prices: ${escapeHtml(data.error || 'no reply')}`;
         return;
     }
@@ -15762,7 +15765,36 @@ function ensurePetrolMap() {
         maxZoom: 18
     }).addTo(petrolMap);
     petrolLayer = L.layerGroup().addTo(petrolMap);
+    petrolMap.on('click', e => { if (petrolPicking) pickPetrolPlace(e.latlng); });
 }
+
+// Pick Area: the next click on the map shows the prices around that spot instead of this device.
+// It's a one-off: the spot isn't remembered, and Locate (or coming back to the tab) goes back to the device.
+let petrolPicking = false;
+
+function setPetrolPicking(on) {
+    petrolPicking = on;
+    document.getElementById('btn-petrol-pick')?.classList.toggle('primary', on);
+    document.getElementById('petrol-map')?.classList.toggle('picking', on);
+}
+
+function togglePetrolPick() {
+    if (petrolPicking) { setPetrolPicking(false); return; }
+    if (!petrolMap || document.getElementById('petrol-body').hidden) {
+        showToast('The map isn\'t showing yet', 'info', 3000);
+        return;
+    }
+    setPetrolPicking(true);
+    showToast('Click a spot on the map to see the prices around it', 'info', 3000);
+}
+
+function pickPetrolPlace({ lat, lng }) {
+    setPetrolPicking(false);
+    petrolPlace = { lat: Math.round(lat * 1e5) / 1e5, lon: Math.round(lng * 1e5) / 1e5, source: 'picked' };
+    refreshPetrol();
+}
+
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && petrolPicking) setPetrolPicking(false); });
 
 function petrolPopup(s) {
     const prices = Object.entries(PETROL_FUELS).filter(([f]) => s.prices[f]).map(([f, label]) => {
@@ -15796,6 +15828,7 @@ function drawPetrolMap(data) {
         petrolHere.circle.setLatLng([lat, lon]).setRadius(radius);
         petrolHere.dot.setLatLng([lat, lon]);
     }
+    petrolHere.dot.setTooltipContent(petrolPlace.source === 'picked' ? 'Picked spot' : 'This device');
     // Fitted to the circle when the place or distance changes, not on every refresh, so panning around stays put
     const view = `${lat},${lon},${petrolRadius}`;
     if (petrolFitted !== view) {
@@ -15823,7 +15856,7 @@ function drawPetrolList(data) {
     const fuel = PETROL_FUELS[petrolFuel].toLowerCase();
     const summary = document.getElementById('petrol-summary');
     const list = document.getElementById('petrol-list');
-    const where = petrolPlace.source === 'device' ? '' : ' of the saved location';
+    const where = petrolPlace.source === 'device' ? '' : petrolPlace.source === 'picked' ? ' of the picked spot' : ' of the saved location';
     if (!ranked.length) {
         summary.textContent = `No stations within ${petrolRadius} miles${where} have a ${fuel} price.`;
         list.innerHTML = '';

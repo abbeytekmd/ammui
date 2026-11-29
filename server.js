@@ -7703,7 +7703,8 @@ app.get('/api/fuel', async (req, res) => {
     const lat = Number(req.query.lat), lon = Number(req.query.lon);
     if (!(Math.abs(lat) <= 90) || !(Math.abs(lon) <= 180)) return res.status(400).json({ error: 'lat and lon are needed' });
     const radius = Math.min(Math.max(Number(req.query.miles) || 5, 1), fuelPrices.MAX_RADIUS);
-    res.json(await fuelPrices.nearby({ lat, lon, radius }));
+    // pick=1: a one-off look somewhere on the map, not where this device is
+    res.json(await fuelPrices.nearby({ lat, lon, radius, pick: req.query.pick === '1' }));
 });
 
 // One station's day-by-day prices

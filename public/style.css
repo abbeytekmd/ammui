@@ -13032,6 +13032,11 @@ button.inventory-thumb {
     display: none;
 }
 
+.petrol-map.picking,
+.petrol-map.picking .leaflet-interactive {
+    cursor: crosshair;
+}
+
 .petrol-map {
     min-height: 20rem;
     border: 1px solid var(--card-border);
