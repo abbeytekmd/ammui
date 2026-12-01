@@ -8,7 +8,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="style.css?v=106">
+    <link rel="stylesheet" href="style.css?v=107">
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 </head>
@@ -109,6 +109,18 @@
                         <line x1="12" y1="13" x2="12" y2="21"></line>
                     </svg>
                     <span>Inventory</span>
+                </button>
+                <button type="button" class="lib-tab" data-mode="lists" onclick="showLists()">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                        stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M9 6h11"></path>
+                        <path d="M9 12h11"></path>
+                        <path d="M9 18h11"></path>
+                        <path d="m3 6 1 1 2-2"></path>
+                        <path d="m3 12 1 1 2-2"></path>
+                        <path d="m3 18 1 1 2-2"></path>
+                    </svg>
+                    <span>Lists</span>
                 </button>
             </nav>
 
@@ -522,16 +534,6 @@
                     </svg>
                     <span>Stats</span>
                 </button>
-                <!-- Not a tab: opens the shopping list over whatever's showing -->
-                <button type="button" class="meals-tab meals-shopping-btn" onclick="openShoppingModal()">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                        stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"></path>
-                        <line x1="3" y1="6" x2="21" y2="6"></line>
-                        <path d="M16 10a4 4 0 0 1-8 0"></path>
-                    </svg>
-                    <span>Shopping List</span>
-                </button>
             </nav>
             <!-- The Calendar tab's calendar is moved in here while it shows meals (see openCalendarView) -->
             <div id="meals-pane-calendar" class="meals-pane" hidden></div>
@@ -864,6 +866,50 @@
                 <img id="inventory-lightbox-img" alt="">
             </div>
         </section>
+        <!-- Lists: shopping and any other lists, one item per line. The slideshow shows the same lists. -->
+        <section id="lists-view" class="smarthome-view lists-view" hidden>
+            <div class="smarthome-header">
+                <h2>Lists</h2>
+                <div class="smarthome-actions shopping-header-actions">
+                    <button type="button" class="btn-control ghost btn-small" onclick="renameShoppingList()">Rename</button>
+                    <button type="button" id="btn-shopping-delete" class="btn-control ghost btn-small" onclick="deleteShoppingList()">Delete</button>
+                    <button type="button" id="btn-shopping-email" class="btn-control ghost btn-small" onclick="emailShoppingList()"
+                        title="Email the list to the address set in Server Settings → Lists">Email</button>
+                    <button type="button" class="btn-control ghost btn-small" onclick="clearShoppingList()">Clear</button>
+                </div>
+            </div>
+            <div class="lists-body">
+                <!-- A tab per list (the slideshow's copy has the same tabs), and + for a new one -->
+                <div class="shopping-tabs" role="tablist" aria-label="Lists">
+                    <div id="shopping-tabs" class="shopping-tabs-list"></div>
+                    <button type="button" class="shopping-tab shopping-tab-new" onclick="createShoppingList()"
+                        title="New list" aria-label="New list">+</button>
+                </div>
+                <!-- One item per line, saved as you type. Lines don't wrap, so each has a picture beside it. -->
+                <div class="shopping-list-wrap">
+                    <textarea id="shopping-list" class="shopping-list" spellcheck="true" maxlength="20000" wrap="off"
+                        aria-label="List"
+                        oninput="shoppingListEdited()" onkeydown="shoppingListKeydown(event)"
+                        onblur="hideShoppingSuggestions(); saveShoppingListNow()" onscroll="scrollShoppingThumbs(); hideShoppingSuggestions()"></textarea>
+                    <div class="shopping-thumbs" aria-hidden="true"><div id="shopping-thumbs"></div></div>
+                    <!-- A delete button per line, to cross items off one by one while shopping -->
+                    <div id="shopping-deletes-layer" class="shopping-deletes"><div id="shopping-deletes"></div></div>
+                    <!-- Saved ingredients matching the line being typed -->
+                    <div id="shopping-suggest" class="shopping-suggest" hidden></div>
+                </div>
+                <button type="button" id="btn-shopping-voice" class="btn-control" onclick="toggleShoppingVoice()"
+                    title="Voice: &quot;add milk&quot;, &quot;remove eggs&quot;">
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                        stroke-width="2.25" stroke-linecap="round">
+                        <rect x="9" y="2" width="6" height="12" rx="3"></rect>
+                        <path d="M5 10v1a7 7 0 0 0 14 0v-1"></path>
+                        <line x1="12" y1="18" x2="12" y2="22"></line>
+                    </svg>
+                    Say "add ..." or "remove ..."
+                </button>
+                <div id="shopping-status" class="calendar-status"></div>
+            </div>
+        </section>
 
         <section id="calendar-view" class="calendar-view" hidden>
             <!-- Shared with the Meals tab's Calendar, which moves this panel there and shows only meals -->
@@ -922,7 +968,7 @@
                 <div class="settings-tab-group">This Server</div>
                 <button data-tab="general" class="settings-tab active" onclick="switchSettingsTab('general', this)">General</button>
                 <button data-tab="slideshow" class="settings-tab" onclick="switchSettingsTab('slideshow', this)">Slideshow</button>
-                <button data-tab="shopping" class="settings-tab" onclick="switchSettingsTab('shopping', this)">Shopping</button>
+                <button data-tab="shopping" class="settings-tab" onclick="switchSettingsTab('shopping', this)">Lists</button>
                 <button data-tab="integrations" class="settings-tab" onclick="switchSettingsTab('integrations', this)">Integrations</button>
                 <button data-tab="calendars" class="settings-tab" onclick="switchSettingsTab('calendars', this)">Calendars</button>
                 <button data-tab="games" class="settings-tab" onclick="switchSettingsTab('games', this)">Family</button>
@@ -1134,13 +1180,13 @@
                 </div>
                 <div id="settings-shopping" class="settings-panel">
                     <div class="manage-section">
-                        <h3>Shopping List</h3>
+                        <h3>Lists</h3>
                         <div class="settings-group">
                             <label for="supermarket-select">Supermarket</label>
                             <select id="supermarket-select" class="key-source-select" onchange="saveSupermarket()">
                                 <option value="">Any</option>
                             </select>
-                            <p class="settings-hint">Each item on the Meals tab's shopping list shows a picture of a
+                            <p class="settings-hint">Each item on the Lists tab shows a picture of a
                                 matching product from Open Food Facts. Pick a supermarket to prefer its own-brand
                                 products where it has a close match, and to link each item in the emailed list to
                                 its search on that supermarket's website.</p>
@@ -1149,7 +1195,7 @@
                             <label for="shopping-email-input">Email The List To</label>
                             <input type="email" id="shopping-email-input" placeholder="e.g. you@example.com"
                                 autocomplete="email" onchange="saveShoppingEmail()">
-                            <p class="settings-hint">The Email button on the shopping list sends it here. It's sent
+                            <p class="settings-hint">The Email button on the Lists tab sends the list showing here. It's sent
                                 through the mail server set in <b>Integrations</b>.</p>
                         </div>
                         <div class="settings-group">
@@ -1288,7 +1334,7 @@
                     </div>
                     <div class="manage-section">
                         <h3>Email (Outgoing Mail Server)</h3>
-                        <p class="settings-hint">Used to email the shopping list. Your email provider lists these
+                        <p class="settings-hint">Used to email lists. Your email provider lists these
                             as its SMTP settings; Gmail and Outlook need an app password rather than your normal one.</p>
                         <div class="settings-group">
                             <label for="email-host-input">SMTP Server</label>
@@ -2875,8 +2921,8 @@
             <div id="ss-lyrics-panel" class="ss-lyrics-panel" style="display:none;">
                 <div id="ss-lyrics-content" class="ss-lyrics-content"></div>
             </div>
-            <!-- The shopping list, under the lyrics' place in the side panel (filled by slideshow.js); a tap opens it to change -->
-            <div id="ss-shopping" class="ss-shopping" onclick="event.stopPropagation(); openShoppingModal();"></div>
+            <!-- The lists, under the lyrics' place in the side panel (filled by slideshow.js); a tap opens the Lists tab -->
+            <div id="ss-shopping" class="ss-shopping" onclick="event.stopPropagation(); slideshow.stop(); showLists();"></div>
             <div id="ss-map-window" class="ss-map-window" style="display:none;">
                 <div id="ss-map" class="ss-map"></div>
             </div>
@@ -3082,56 +3128,6 @@
                 <h2 class="ticker-story-title"></h2>
                 <div class="ticker-story-body"></div>
                 <a class="ticker-story-link" target="_blank" rel="noopener noreferrer" hidden>Read the full story</a>
-            </div>
-        </div>
-    </div>
-
-    <!-- The shopping list, opened from the Meals tab and from the slideshow's shopping list -->
-    <div id="shopping-modal" class="modal-overlay" style="display:none;" onclick="if(event.target===this)closeShoppingModal()">
-        <div class="modal-content shopping-modal-content">
-            <div class="modal-header">
-                <div class="modal-title-group">
-                    <h2>Shopping List</h2>
-                </div>
-                <div class="shopping-header-actions">
-                    <button type="button" class="btn-control ghost btn-small" onclick="renameShoppingList()">Rename</button>
-                    <button type="button" id="btn-shopping-delete" class="btn-control ghost btn-small" onclick="deleteShoppingList()">Delete</button>
-                    <button type="button" id="btn-shopping-email" class="btn-control ghost btn-small" onclick="emailShoppingList()"
-                        title="Email the list to the address set in Server Settings → Shopping">Email</button>
-                    <button type="button" class="btn-control ghost btn-small" onclick="clearShoppingList()">Clear</button>
-                    <button class="btn-close" onclick="closeShoppingModal()">&#x2715;</button>
-                </div>
-            </div>
-            <div class="modal-body shopping-modal-body">
-                <!-- A tab per list (the slideshow's copy has the same tabs), and + for a new one -->
-                <div class="shopping-tabs" role="tablist" aria-label="Shopping lists">
-                    <div id="shopping-tabs" class="shopping-tabs-list"></div>
-                    <button type="button" class="shopping-tab shopping-tab-new" onclick="createShoppingList()"
-                        title="New list" aria-label="New list">+</button>
-                </div>
-                <!-- One item per line, saved as you type. Lines don't wrap, so each has a picture beside it. -->
-                <div class="shopping-list-wrap">
-                    <textarea id="shopping-list" class="shopping-list" spellcheck="true" maxlength="20000" wrap="off"
-                        aria-label="Shopping list"
-                        oninput="shoppingListEdited()" onkeydown="shoppingListKeydown(event)"
-                        onblur="hideShoppingSuggestions(); saveShoppingListNow()" onscroll="scrollShoppingThumbs(); hideShoppingSuggestions()"></textarea>
-                    <div class="shopping-thumbs" aria-hidden="true"><div id="shopping-thumbs"></div></div>
-                    <!-- A delete button per line, to cross items off one by one while shopping -->
-                    <div id="shopping-deletes-layer" class="shopping-deletes"><div id="shopping-deletes"></div></div>
-                    <!-- Saved ingredients matching the line being typed -->
-                    <div id="shopping-suggest" class="shopping-suggest" hidden></div>
-                </div>
-                <button type="button" id="btn-shopping-voice" class="btn-control" onclick="toggleShoppingVoice()"
-                    title="Voice: &quot;add milk&quot;, &quot;remove eggs&quot;">
-                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                        stroke-width="2.25" stroke-linecap="round">
-                        <rect x="9" y="2" width="6" height="12" rx="3"></rect>
-                        <path d="M5 10v1a7 7 0 0 0 14 0v-1"></path>
-                        <line x1="12" y1="18" x2="12" y2="22"></line>
-                    </svg>
-                    Say "add ..." or "remove ..."
-                </button>
-                <div id="shopping-status" class="calendar-status"></div>
             </div>
         </div>
     </div>
@@ -3344,9 +3340,9 @@
         import { splitShoppingLine, shoppingItemKey } from './shopping-items.js';
         Object.assign(window, { splitShoppingLine, shoppingItemKey });
     </script>
-    <script src="app.js?v=95"></script>
+    <script src="app.js?v=96"></script>
     <script src="peers.js?v=4"></script>
-    <script src="slideshow.js?v=25"></script>
+    <script src="slideshow.js?v=26"></script>
     <script src="timers.js?v=2"></script>
     <script src="faces.js?v=9"></script>
     <script src="duplicates.js?v=1"></script>

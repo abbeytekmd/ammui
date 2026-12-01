@@ -1812,6 +1812,7 @@ p.subtitle {
 .library-mode-tabs .lib-tab[data-mode="energy"] svg { color: #facc15; }
 .library-mode-tabs .lib-tab[data-mode="games"] svg { color: #2dd4bf; }
 .library-mode-tabs .lib-tab[data-mode="alarms"] svg { color: #60a5fa; }
+.library-mode-tabs .lib-tab[data-mode="lists"] svg { color: #a78bfa; }
 
 .library-mode-tabs .lib-tab:hover {
     color: var(--text);
@@ -3220,22 +3221,24 @@ p.subtitle {
     visibility: hidden;
 }
 
-/* Shopping list — a modal from the Meals tab and the slideshow; one item per line */
-.shopping-modal-content {
-    max-width: 44rem;
-    width: 92vw;
-    height: 80vh;
-}
-
-.shopping-modal-body {
+/* Lists tab — shopping and any other lists, one item per line */
+.lists-body {
+    flex: 1;
     display: flex;
     flex-direction: column;
     gap: 0.75rem;
     min-height: 0;
+    width: 100%;
+    max-width: 44rem;
+    margin: 0 auto;
+    padding-bottom: 1rem;
 }
 
-.shopping-header-actions .btn-close {
-    margin-left: 0.5rem;
+.lists-view .smarthome-header {
+    flex-wrap: wrap;
+    width: 100%;
+    max-width: 44rem;
+    margin: 0 auto;
 }
 
 /* A tab per list, scrolling sideways when there are many, with + for a new one */

@@ -661,7 +661,7 @@ class Slideshow {
         if (typeof updateSsLyricsVisibility === 'function') updateSsLyricsVisibility(); // more or less beside the lyrics
     }
 
-    // A tab's list, which the shopping list dialog then opens on too
+    // A tab's list, which the Lists tab then opens on too
     showShoppingList(id) {
         setShoppingListId(id);
         this.renderShopping();

@@ -6190,10 +6190,11 @@ document.fonts?.ready.then(updateTabOverflow); // the tabs widen once the web fo
 // Calendar and Recipes tabs are full views that take the place of the browser/player
 // layout. appView is the one showing, or null for the normal layout.
 let appView = null;
-const APP_VIEWS = { calendar: 'calendar-view', recipes: 'recipes-view', smarthome: 'smarthome-view', energy: 'energy-view', petrol: 'petrol-view', health: 'health-view', games: 'games-view', alarms: 'alarms-view', passwords: 'passwords-view', inventory: 'inventory-view', settings: 'settings-view' };
+const APP_VIEWS = { calendar: 'calendar-view', recipes: 'recipes-view', smarthome: 'smarthome-view', energy: 'energy-view', petrol: 'petrol-view', health: 'health-view', games: 'games-view', alarms: 'alarms-view', passwords: 'passwords-view', inventory: 'inventory-view', lists: 'lists-view', settings: 'settings-view' };
 
 function setAppView(view) {
     if (appView === 'settings' && view !== 'settings') leaveSettings();
+    if (appView === 'lists' && view !== 'lists') leaveLists();
     appView = view;
     for (const [name, id] of Object.entries(APP_VIEWS)) document.getElementById(id).hidden = name !== view;
     document.querySelector('.main-layout').hidden = !!view;
@@ -8688,22 +8689,18 @@ function toggleShoppingVoice() {
     toggleListening(['btn-shopping-voice'], 'Listening... e.g. "add milk", "remove eggs"', transcripts => runShoppingVoice(transcripts));
 }
 
-// The shopping list modal, from the Meals tab and the slideshow (which carries on underneath). The
-// pictures are laid out against the list's rows, so they're placed again once it's showing.
-async function openShoppingModal() {
-    bringModalToFront('shopping-modal');
-    document.getElementById('shopping-modal').style.display = 'flex';
+// The Lists tab. The pictures are laid out against the list's rows, so they're placed again once it's showing.
+async function showLists() {
+    setAppView('lists');
     renderShoppingThumbs();
     await Promise.all([loadIngredients(), loadShoppingList()]).catch(() => { });
     renderShoppingThumbs();
 }
 
-async function closeShoppingModal() {
+// Called by setAppView when the Lists tab stops showing
+function leaveLists() {
     hideShoppingSuggestions();
-    document.getElementById('shopping-modal').style.display = 'none';
-    await saveShoppingListNow();
-    // The slideshow's copy shows what was just changed
-    if (slideshow?.isActive) slideshow.loadShopping();
+    saveShoppingListNow();
 }
 
 // Acts on "add <item>" or "remove <item>" (optionally "... to/from the shopping list"). Returns
@@ -10485,7 +10482,7 @@ document.addEventListener('visibilitychange', () => {
     // When page becomes visible again, immediately fetch latest data
     if (isPageVisible) {
         window.scrollTo(0, 0);
-        if (appView === 'recipes') loadShoppingList();
+        if (appView === 'recipes' || appView === 'lists') loadShoppingList();
         fetchDevices();
         if (selectedRendererUdn && !isRendererOffline) {
             fetchStatus();

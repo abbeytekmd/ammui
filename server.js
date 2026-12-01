@@ -4381,7 +4381,7 @@ app.post('/api/shopping-lists/:id/email', async (req, res) => {
     const list = getShoppingLists().find(l => l.id === req.params.id);
     if (!list) return res.status(404).json({ error: 'That list has been deleted' });
     if (!settings.email.host) return res.status(400).json({ error: 'Set up a mail server in Server Settings → Integrations first' });
-    if (!settings.shoppingEmail) return res.status(400).json({ error: 'Set an email address in Server Settings → Shopping first' });
+    if (!settings.shoppingEmail) return res.status(400).json({ error: 'Set an email address in Server Settings → Lists first' });
     const sender = emailSender();
     if (!isEmailAddress(sender)) return res.status(400).json({ error: 'Set a From address for the mail server first' });
     const lines = list.text.split('\n').map(l => l.trim()).filter(Boolean);
