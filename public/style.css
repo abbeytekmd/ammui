@@ -3221,59 +3221,106 @@ p.subtitle {
     visibility: hidden;
 }
 
-/* Lists tab — shopping and any other lists, one item per line */
-.lists-body {
+/* Lists tab — the lists down the left, the one picked filling the rest; one item per line */
+.lists-view {
+    overflow: hidden;
+}
+
+.lists-layout {
     flex: 1;
-    display: flex;
-    flex-direction: column;
-    gap: 0.75rem;
     min-height: 0;
-    width: 100%;
-    max-width: 44rem;
-    margin: 0 auto;
+    display: grid;
+    grid-template-columns: minmax(14rem, 18rem) minmax(0, 1fr);
+    gap: 1.25rem;
     padding-bottom: 1rem;
 }
 
-.lists-view .smarthome-header {
-    flex-wrap: wrap;
-    width: 100%;
-    max-width: 44rem;
-    margin: 0 auto;
+.lists-sidebar {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    padding: 0.75rem;
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid var(--card-border);
+    border-radius: 1rem;
 }
 
-/* A tab per list, scrolling sideways when there are many, with + for a new one */
-.shopping-tabs {
+.lists-sidebar-head {
     display: flex;
     align-items: center;
-    gap: 0.25rem;
-    min-width: 0;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.15rem 0.25rem 0.75rem 0.5rem;
+    margin-bottom: 0.5rem;
+    border-bottom: 1px solid var(--card-border);
 }
 
-.shopping-tabs-list {
+.lists-sidebar-head h2 {
+    margin: 0;
+    font-size: 1.25rem;
+    font-weight: 800;
+}
+
+.lists-new-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+}
+
+.lists-nav {
+    flex: 1;
+    min-height: 0;
     display: flex;
+    flex-direction: column;
     gap: 0.25rem;
-    min-width: 0;
-    overflow-x: auto;
-    scrollbar-width: none;
+    overflow-y: auto;
+    scrollbar-width: thin;
 }
 
 .shopping-tab {
+    position: relative;
     flex-shrink: 0;
-    max-width: 14rem;
-    padding: 0.45rem 0.85rem;
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    width: 100%;
+    padding: 0.75rem 0.75rem 0.75rem 1rem;
     border: 1px solid transparent;
-    border-radius: 0.6rem;
+    border-radius: 0.7rem;
     background: transparent;
     color: var(--text-muted);
     font-family: inherit;
-    font-size: 0.9rem;
+    font-size: 1.05rem;
     font-weight: 600;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    text-align: left;
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
     transition: color 0.15s, background 0.15s, border-color 0.15s;
+}
+
+.shopping-tab-name {
+    flex: 1;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* How many items are on the list */
+.shopping-tab-count {
+    flex-shrink: 0;
+    min-width: 1.75rem;
+    padding: 0.1rem 0.5rem;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.07);
+    color: var(--text-muted);
+    font-size: 0.8rem;
+    font-weight: 700;
+    text-align: center;
+}
+
+.shopping-tab-count:empty {
+    visibility: hidden;
 }
 
 .shopping-tab:hover {
@@ -3283,14 +3330,128 @@ p.subtitle {
 
 .shopping-tab.active {
     color: var(--text);
-    background: rgba(255, 255, 255, 0.08);
-    border-color: var(--card-border);
+    background: linear-gradient(90deg, rgba(167, 139, 250, 0.2), rgba(167, 139, 250, 0.06));
+    border-color: rgba(167, 139, 250, 0.35);
 }
 
-.shopping-tab-new {
-    font-size: 1.15rem;
-    line-height: 1;
-    padding: 0.35rem 0.7rem;
+/* A bar down the left of the list showing */
+.shopping-tab.active::before {
+    content: "";
+    position: absolute;
+    left: 0.35rem;
+    top: 25%;
+    bottom: 25%;
+    width: 3px;
+    border-radius: 3px;
+    background: #a78bfa;
+}
+
+.shopping-tab.active .shopping-tab-count {
+    background: rgba(167, 139, 250, 0.3);
+    color: var(--text);
+}
+
+.lists-main {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    min-width: 0;
+    min-height: 0;
+}
+
+.lists-main-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.5rem 1rem;
+    min-height: 2.75rem;
+}
+
+.lists-title {
+    display: flex;
+    align-items: baseline;
+    gap: 0.75rem;
+    min-width: 0;
+}
+
+.lists-title h3 {
+    margin: 0;
+    font-size: 1.6rem;
+    font-weight: 800;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.lists-count {
+    flex-shrink: 0;
+    color: var(--text-muted);
+    font-size: 0.95rem;
+    font-weight: 600;
+}
+
+.lists-delete-btn:not(:disabled):hover {
+    color: #ef4444;
+    border-color: rgba(239, 68, 68, 0.5);
+    background: rgba(239, 68, 68, 0.1);
+}
+
+.lists-footer {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+.lists-footer .calendar-status:empty {
+    display: none;
+}
+
+/* Narrow screens: the lists become a row of chips above the one showing */
+@media (max-width: 700px) {
+    .lists-view {
+        overflow-y: auto;
+    }
+
+    .lists-layout {
+        display: flex;
+        flex-direction: column;
+        gap: 0.75rem;
+    }
+
+    .lists-sidebar {
+        padding: 0;
+        background: none;
+        border: none;
+        border-radius: 0;
+    }
+
+    .lists-sidebar-head {
+        padding: 0 0 0.5rem;
+        border-bottom: none;
+    }
+
+    .lists-nav {
+        flex-direction: row;
+        overflow-x: auto;
+        overflow-y: hidden;
+        scrollbar-width: none;
+    }
+
+    .shopping-tab {
+        width: auto;
+        max-width: 14rem;
+        padding: 0.5rem 0.75rem;
+        font-size: 0.95rem;
+    }
+
+    .shopping-tab.active::before {
+        display: none;
+    }
+
+    .lists-title h3 {
+        font-size: 1.3rem;
+    }
 }
 
 .shopping-list-wrap {

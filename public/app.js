@@ -8254,12 +8254,29 @@ function showShoppingList() {
     showShoppingPictures();
 }
 
+// The lists down the side of the Lists tab, each with how many items are on it, and the title of the one showing
 function renderShoppingTabs() {
     const current = currentShoppingList();
     document.getElementById('shopping-tabs').innerHTML = shoppingLists.map(l => `
         <button type="button" role="tab" class="shopping-tab${l === current ? ' active' : ''}" aria-selected="${l === current}"
-            onclick="switchShoppingList('${escapeHtml(l.id)}')">${escapeHtml(l.name)}</button>`).join('');
+            data-list-id="${escapeHtml(l.id)}" onclick="switchShoppingList('${escapeHtml(l.id)}')">
+            <span class="shopping-tab-name">${escapeHtml(l.name)}</span>
+            <span class="shopping-tab-count">${shoppingItemCount(l === current ? document.getElementById('shopping-list').value : l.text) || ''}</span>
+        </button>`).join('');
+    document.getElementById('shopping-tabs').querySelector('.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    document.getElementById('lists-current-name').textContent = current?.name || '';
     document.getElementById('btn-shopping-delete').disabled = shoppingLists.length < 2;
+    updateShoppingCount();
+}
+
+const shoppingItemCount = text => (text || '').split('\n').filter(l => l.trim()).length;
+
+// Keeps the count of items on the list showing up to date as it's typed in
+function updateShoppingCount() {
+    const n = shoppingItemCount(document.getElementById('shopping-list').value);
+    document.getElementById('lists-current-count').textContent = n ? `${n} item${n === 1 ? '' : 's'}` : 'Empty';
+    const badge = document.querySelector('#shopping-tabs .shopping-tab.active .shopping-tab-count');
+    if (badge) badge.textContent = n || '';
 }
 
 // Saves what's typed on the list showing before moving to another
@@ -8414,6 +8431,7 @@ function acceptShoppingSuggestion(i) {
 
 function shoppingListEdited() {
     updateShoppingSuggestions();
+    updateShoppingCount();
     renderShoppingThumbs(); // pictures follow their lines straight away; new lines get theirs once typing pauses
     clearTimeout(shoppingSaveTimer);
     shoppingSaveTimer = setTimeout(saveShoppingListNow, 800);
@@ -8421,6 +8439,7 @@ function shoppingListEdited() {
 
 async function saveShoppingListNow() {
     clearTimeout(shoppingSaveTimer);
+    updateShoppingCount();
     shoppingSaveTimer = null;
     const box = document.getElementById('shopping-list');
     const text = box.value;

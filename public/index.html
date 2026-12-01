@@ -8,7 +8,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="style.css?v=107">
+    <link rel="stylesheet" href="style.css?v=108">
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 </head>
@@ -868,46 +868,60 @@
         </section>
         <!-- Lists: shopping and any other lists, one item per line. The slideshow shows the same lists. -->
         <section id="lists-view" class="smarthome-view lists-view" hidden>
-            <div class="smarthome-header">
-                <h2>Lists</h2>
-                <div class="smarthome-actions shopping-header-actions">
-                    <button type="button" class="btn-control ghost btn-small" onclick="renameShoppingList()">Rename</button>
-                    <button type="button" id="btn-shopping-delete" class="btn-control ghost btn-small" onclick="deleteShoppingList()">Delete</button>
-                    <button type="button" id="btn-shopping-email" class="btn-control ghost btn-small" onclick="emailShoppingList()"
-                        title="Email the list to the address set in Server Settings → Lists">Email</button>
-                    <button type="button" class="btn-control ghost btn-small" onclick="clearShoppingList()">Clear</button>
+            <div class="lists-layout">
+                <!-- A row per list (the slideshow's copy has the same lists), and New for another -->
+                <aside class="lists-sidebar">
+                    <div class="lists-sidebar-head">
+                        <h2>Lists</h2>
+                        <button type="button" class="btn-control btn-small lists-new-btn" onclick="createShoppingList()"
+                            title="New list" aria-label="New list">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                stroke-width="2.5" stroke-linecap="round"><path d="M12 5v14M5 12h14"></path></svg>
+                            <span>New</span>
+                        </button>
+                    </div>
+                    <div id="shopping-tabs" class="lists-nav" role="tablist" aria-label="Lists" aria-orientation="vertical"></div>
+                </aside>
+                <div class="lists-main">
+                    <div class="lists-main-header">
+                        <div class="lists-title">
+                            <h3 id="lists-current-name"></h3>
+                            <span id="lists-current-count" class="lists-count"></span>
+                        </div>
+                        <div class="smarthome-actions shopping-header-actions">
+                            <button type="button" class="btn-control ghost btn-small" onclick="renameShoppingList()">Rename</button>
+                            <button type="button" id="btn-shopping-email" class="btn-control ghost btn-small" onclick="emailShoppingList()"
+                                title="Email the list to the address set in Server Settings → Lists">Email</button>
+                            <button type="button" class="btn-control ghost btn-small" onclick="clearShoppingList()">Clear</button>
+                            <button type="button" id="btn-shopping-delete" class="btn-control ghost btn-small lists-delete-btn" onclick="deleteShoppingList()">Delete</button>
+                        </div>
+                    </div>
+                    <!-- One item per line, saved as you type. Lines don't wrap, so each has a picture beside it. -->
+                    <div class="shopping-list-wrap">
+                        <textarea id="shopping-list" class="shopping-list" spellcheck="true" maxlength="20000" wrap="off"
+                            aria-label="List" placeholder="One item per line"
+                            oninput="shoppingListEdited()" onkeydown="shoppingListKeydown(event)"
+                            onblur="hideShoppingSuggestions(); saveShoppingListNow()" onscroll="scrollShoppingThumbs(); hideShoppingSuggestions()"></textarea>
+                        <div class="shopping-thumbs" aria-hidden="true"><div id="shopping-thumbs"></div></div>
+                        <!-- A delete button per line, to cross items off one by one while shopping -->
+                        <div id="shopping-deletes-layer" class="shopping-deletes"><div id="shopping-deletes"></div></div>
+                        <!-- Saved ingredients matching the line being typed -->
+                        <div id="shopping-suggest" class="shopping-suggest" hidden></div>
+                    </div>
+                    <div class="lists-footer">
+                        <button type="button" id="btn-shopping-voice" class="btn-control" onclick="toggleShoppingVoice()"
+                            title="Voice: &quot;add milk&quot;, &quot;remove eggs&quot;">
+                            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                stroke-width="2.25" stroke-linecap="round">
+                                <rect x="9" y="2" width="6" height="12" rx="3"></rect>
+                                <path d="M5 10v1a7 7 0 0 0 14 0v-1"></path>
+                                <line x1="12" y1="18" x2="12" y2="22"></line>
+                            </svg>
+                            Say "add ..." or "remove ..."
+                        </button>
+                        <div id="shopping-status" class="calendar-status"></div>
+                    </div>
                 </div>
-            </div>
-            <div class="lists-body">
-                <!-- A tab per list (the slideshow's copy has the same tabs), and + for a new one -->
-                <div class="shopping-tabs" role="tablist" aria-label="Lists">
-                    <div id="shopping-tabs" class="shopping-tabs-list"></div>
-                    <button type="button" class="shopping-tab shopping-tab-new" onclick="createShoppingList()"
-                        title="New list" aria-label="New list">+</button>
-                </div>
-                <!-- One item per line, saved as you type. Lines don't wrap, so each has a picture beside it. -->
-                <div class="shopping-list-wrap">
-                    <textarea id="shopping-list" class="shopping-list" spellcheck="true" maxlength="20000" wrap="off"
-                        aria-label="List"
-                        oninput="shoppingListEdited()" onkeydown="shoppingListKeydown(event)"
-                        onblur="hideShoppingSuggestions(); saveShoppingListNow()" onscroll="scrollShoppingThumbs(); hideShoppingSuggestions()"></textarea>
-                    <div class="shopping-thumbs" aria-hidden="true"><div id="shopping-thumbs"></div></div>
-                    <!-- A delete button per line, to cross items off one by one while shopping -->
-                    <div id="shopping-deletes-layer" class="shopping-deletes"><div id="shopping-deletes"></div></div>
-                    <!-- Saved ingredients matching the line being typed -->
-                    <div id="shopping-suggest" class="shopping-suggest" hidden></div>
-                </div>
-                <button type="button" id="btn-shopping-voice" class="btn-control" onclick="toggleShoppingVoice()"
-                    title="Voice: &quot;add milk&quot;, &quot;remove eggs&quot;">
-                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                        stroke-width="2.25" stroke-linecap="round">
-                        <rect x="9" y="2" width="6" height="12" rx="3"></rect>
-                        <path d="M5 10v1a7 7 0 0 0 14 0v-1"></path>
-                        <line x1="12" y1="18" x2="12" y2="22"></line>
-                    </svg>
-                    Say "add ..." or "remove ..."
-                </button>
-                <div id="shopping-status" class="calendar-status"></div>
             </div>
         </section>
 
@@ -3340,7 +3354,7 @@
         import { splitShoppingLine, shoppingItemKey } from './shopping-items.js';
         Object.assign(window, { splitShoppingLine, shoppingItemKey });
     </script>
-    <script src="app.js?v=96"></script>
+    <script src="app.js?v=97"></script>
     <script src="peers.js?v=4"></script>
     <script src="slideshow.js?v=26"></script>
     <script src="timers.js?v=2"></script>
