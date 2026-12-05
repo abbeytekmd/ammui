@@ -1544,7 +1544,7 @@ async function addAllToPlaylist() {
 
     // Sort by disc then track
     tracks.sort((a, b) => {
-        if (a.discNumber !== b.discNumber) return (a.discNumber || 1) - (b.discNumber || 1);
+        if ((a.discNumber || 1) !== (b.discNumber || 1)) return (a.discNumber || 1) - (b.discNumber || 1);
         return (a.trackNumber || 0) - (b.trackNumber || 0);
     });
 
@@ -1651,7 +1651,7 @@ async function playAll() {
 
     // Sort by disc then track
     tracks.sort((a, b) => {
-        if (a.discNumber !== b.discNumber) return (a.discNumber || 1) - (b.discNumber || 1);
+        if ((a.discNumber || 1) !== (b.discNumber || 1)) return (a.discNumber || 1) - (b.discNumber || 1);
         return (a.trackNumber || 0) - (b.trackNumber || 0);
     });
 
@@ -2408,7 +2408,7 @@ function renderBrowser(items) {
 
         // Audio tracks: match the disc/track-number order they get queued in (see addAllToPlaylist/playAll)
         if (!isFolderA && !isFolderB && !isImageItem(a) && !isImageItem(b)) {
-            if (a.discNumber !== b.discNumber) return (a.discNumber || 1) - (b.discNumber || 1);
+            if ((a.discNumber || 1) !== (b.discNumber || 1)) return (a.discNumber || 1) - (b.discNumber || 1);
             if (a.trackNumber !== b.trackNumber) return (a.trackNumber || 0) - (b.trackNumber || 0);
         }
 
