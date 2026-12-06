@@ -11009,7 +11009,13 @@ app.post('/api/playlist/:udn/queue-tag', express.json(), async (req, res) => {
         let lastId = 0;
 
         for (const uri of uris) {
-            let title = 'Unknown Item';
+            // The file name (without extension) stands in for any tag the file doesn't have - untagged
+            // files, and ones whose metadata can't be read, would otherwise show as "Unknown Item"
+            const fileName = (() => {
+                const name = (uri.split('?')[0].match(/[^\/\\]+$/) || [''])[0];
+                try { return decodeURIComponent(name); } catch { return name; }
+            })();
+            let title = fileName.replace(/\.[^.]+$/, '') || 'Unknown Item';
             let artist = '';
             let album = '';
 
@@ -11022,10 +11028,7 @@ app.post('/api/playlist/:udn/queue-tag', express.json(), async (req, res) => {
                     if (metadata.common.album) album = metadata.common.album;
                 }
             } catch (e) {
-                // Fallback to extraction from URI
-                const filenameRegex = /[^\/\\]+$/;
-                const match = uri.match(filenameRegex);
-                if (match) title = decodeURIComponent(match[0].split('?')[0]);
+                console.warn(`[TAGS] Couldn't read metadata for ${fileName}: ${e.message}`);
             }
 
             const track = {
@@ -11034,8 +11037,8 @@ app.post('/api/playlist/:udn/queue-tag', express.json(), async (req, res) => {
                 artist,
                 album,
                 albumArtUrl: `http://${getLocalIp()}:${port}/api/art/local?uri=${encodeURIComponent(uri)}`,
-                class: title.match(/\.(jpg|jpeg|png|gif|webp)$/i) ? 'object.item.imageItem.photo'
-                    : title.match(/\.(mp4|mkv|avi|mov)$/i) ? 'object.item.videoItem'
+                class: fileName.match(/\.(jpg|jpeg|png|gif|webp)$/i) ? 'object.item.imageItem.photo'
+                    : fileName.match(/\.(mp4|mkv|avi|mov)$/i) ? 'object.item.videoItem'
                         : 'object.item.audioItem.musicTrack'
             };
             console.log(`[TAGS] Queued: ${title} - Art: ${track.albumArtUrl}`);
