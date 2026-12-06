@@ -16011,10 +16011,11 @@ function drawPetrolMap(data) {
     petrolMap.invalidateSize();
     const { lat, lon } = petrolPlace;
     const radius = petrolRadius * METRES_PER_MILE;
+    const pinColour = getComputedStyle(document.body).getPropertyValue('--primary').trim() || '#6366f1';
     if (!petrolHere) {
         petrolHere = {
-            circle: L.circle([lat, lon], { radius, color: '#6366f1', weight: 1.5, dashArray: '6 6', fill: false, interactive: false }).addTo(petrolMap),
-            dot: L.circleMarker([lat, lon], { radius: 8, fillColor: '#6366f1', color: '#fff', weight: 2.5, fillOpacity: 1 })
+            circle: L.circle([lat, lon], { radius, color: pinColour, weight: 1.5, dashArray: '6 6', fill: false, interactive: false }).addTo(petrolMap),
+            dot: L.circleMarker([lat, lon], { radius: 8, fillColor: pinColour, color: '#fff', weight: 2.5, fillOpacity: 1 })
                 .bindTooltip('This device').addTo(petrolMap),
         };
     } else {

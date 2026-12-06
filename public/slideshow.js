@@ -1497,10 +1497,11 @@ class Slideshow {
                 attribution: '© OpenStreetMap',
                 maxZoom: 18
             }).addTo(this.leafletMap);
+            const pinColour = getComputedStyle(document.body).getPropertyValue('--primary').trim() || '#6366f1';
             this.leafletMarker = L.circleMarker([lat, lng], {
                 radius: 8,
-                fillColor: '#6366f1',
-                color: '#6366f1',
+                fillColor: pinColour,
+                color: pinColour,
                 weight: 2.5,
                 opacity: 0.9,
                 fillOpacity: 0.15

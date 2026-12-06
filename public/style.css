@@ -4,7 +4,10 @@
 
 :root {
     --primary: #6366f1;
-    --primary-glow: rgba(99, 102, 241, 0.4);
+    --primary-rgb: 99, 102, 241;
+    --primary-light: #818cf8;
+    --primary-lighter: #a5b4fc;
+    --primary-glow: rgba(var(--primary-rgb), 0.4);
     --bg: #0f172a;
     --card-bg: rgba(30, 41, 59, 0.7);
     --card-border: rgba(255, 255, 255, 0.1);
@@ -88,7 +91,7 @@ body {
 body {
     background-color: var(--bg);
     background-image:
-        radial-gradient(at 0% 0%, rgba(99, 102, 241, 0.15) 0px, transparent 50%),
+        radial-gradient(at 0% 0%, rgba(var(--primary-rgb), 0.15) 0px, transparent 50%),
         radial-gradient(at 100% 100%, rgba(244, 63, 94, 0.1) 0px, transparent 50%);
     color: var(--text);
     height: 100vh;
@@ -239,14 +242,14 @@ p.subtitle {
 
 .device-card:hover {
     transform: scale(1.01);
-    border-color: rgba(99, 102, 241, 0.6);
-    box-shadow: 0 16px 24px -8px rgba(0, 0, 0, 0.4), 0 6px 12px -4px rgba(99, 102, 241, 0.3);
+    border-color: rgba(var(--primary-rgb), 0.6);
+    box-shadow: 0 16px 24px -8px rgba(0, 0, 0, 0.4), 0 6px 12px -4px rgba(var(--primary-rgb), 0.3);
     cursor: pointer;
 }
 
 .device-card:active {
     transform: scale(0.98);
-    background: rgba(99, 102, 241, 0.1) !important;
+    background: rgba(var(--primary-rgb), 0.1) !important;
     transition: none;
 }
 
@@ -306,7 +309,7 @@ p.subtitle {
 
 .server-icon {
     background: linear-gradient(135deg, #6366f1, #a855f7);
-    box-shadow: 0 8px 16px rgba(99, 102, 241, 0.3);
+    box-shadow: 0 8px 16px rgba(var(--primary-rgb), 0.3);
 }
 
 .device-icon svg {
@@ -529,14 +532,14 @@ p.subtitle {
     border-color: var(--primary);
     box-shadow:
         0 0 30px var(--primary-glow),
-        inset 0 0 20px rgba(99, 102, 241, 0.1);
+        inset 0 0 20px rgba(var(--primary-rgb), 0.1);
 }
 
 .device-card.selected::before {
     content: '';
     position: absolute;
     inset: 0;
-    background: linear-gradient(135deg, rgba(99, 102, 241, 0.1), transparent);
+    background: linear-gradient(135deg, rgba(var(--primary-rgb), 0.1), transparent);
     pointer-events: none;
 }
 
@@ -754,9 +757,9 @@ p.subtitle {
 /* Queue All has no colour of its own — give it an indigo tint so the trio reads
    as one prominent action cluster. */
 #btn-add-all.btn-action-lg:not(.disabled) {
-    background: rgba(99, 102, 241, 0.12);
-    border-color: rgba(99, 102, 241, 0.4);
-    color: #a5b4fc;
+    background: rgba(var(--primary-rgb), 0.12);
+    border-color: rgba(var(--primary-rgb), 0.4);
+    color: var(--primary-lighter);
 }
 
 #btn-add-all.btn-action-lg:not(.disabled):hover {
@@ -1421,7 +1424,7 @@ p.subtitle {
 }
 
 .playlist-item:active {
-    background: rgba(99, 102, 241, 0.35) !important;
+    background: rgba(var(--primary-rgb), 0.35) !important;
     transform: scale(0.985);
     transition: none;
 }
@@ -1429,9 +1432,9 @@ p.subtitle {
 
 
 .playlist-item.playing {
-    background: rgba(99, 102, 241, 0.2);
+    background: rgba(var(--primary-rgb), 0.2);
     border-left: 3px solid var(--primary);
-    box-shadow: inset 5px 0 15px rgba(99, 102, 241, 0.1);
+    box-shadow: inset 5px 0 15px rgba(var(--primary-rgb), 0.1);
 }
 
 .playlist-item.playing .item-index {
@@ -1597,7 +1600,7 @@ p.subtitle {
 }
 
 .playlist-items.grid-view .folder .item-icon {
-    background: linear-gradient(135deg, rgba(99, 102, 241, 0.1), rgba(168, 85, 247, 0.1));
+    background: linear-gradient(135deg, rgba(var(--primary-rgb), 0.1), rgba(168, 85, 247, 0.1));
 }
 
 .playlist-items.grid-view .folder .item-icon svg {
@@ -1623,7 +1626,7 @@ p.subtitle {
 }
 
 .modal-device-item.selected {
-    background: rgba(99, 102, 241, 0.1);
+    background: rgba(var(--primary-rgb), 0.1);
     border-left: 3px solid var(--primary);
     padding-left: calc(0.5rem - 3px);
 }
@@ -4370,7 +4373,7 @@ p.subtitle {
 
 .nutrition-result.active {
     border-color: var(--primary);
-    background: rgba(99, 102, 241, 0.12);
+    background: rgba(var(--primary-rgb), 0.12);
 }
 
 .nutrition-result-name {
@@ -4780,8 +4783,8 @@ p.subtitle {
 
 .home-breadcrumb-btn.disabled {
     color: var(--primary);
-    background: rgba(99, 102, 241, 0.1);
-    border-color: rgba(99, 102, 241, 0.2);
+    background: rgba(var(--primary-rgb), 0.1);
+    border-color: rgba(var(--primary-rgb), 0.2);
     opacity: 1 !important;
     cursor: default;
 }
@@ -5183,8 +5186,8 @@ p.subtitle {
     padding: 0.35rem 0.75rem;
     font-size: 0.75rem;
     color: var(--primary);
-    background: rgba(99, 102, 241, 0.1);
-    border: 1px solid rgba(99, 102, 241, 0.2);
+    background: rgba(var(--primary-rgb), 0.1);
+    border: 1px solid rgba(var(--primary-rgb), 0.2);
     border-radius: 0.5rem;
     display: flex;
     align-items: center;
@@ -5595,7 +5598,7 @@ p.subtitle {
     margin-top: 0.6rem;
     padding: 0.75rem 0.9rem 0.35rem;
     border-top: 1px solid var(--card-border);
-    color: #a5b4fc;
+    color: var(--primary-lighter);
     font-size: 0.74rem;
     font-weight: 800;
     letter-spacing: 0.1em;
@@ -6042,7 +6045,7 @@ p.subtitle {
 }
 
 .manage-name-input:focus {
-    box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.2);
+    box-shadow: 0 0 0 2px rgba(var(--primary-rgb), 0.2);
 }
 
 /* Plug settings: ask before switching this plug */
@@ -6078,9 +6081,9 @@ p.subtitle {
 }
 
 .btn-enable {
-    background: rgba(99, 102, 241, 0.1);
+    background: rgba(var(--primary-rgb), 0.1);
     color: var(--primary);
-    border-color: rgba(99, 102, 241, 0.2);
+    border-color: rgba(var(--primary-rgb), 0.2);
 }
 
 .btn-enable:hover {
@@ -6104,8 +6107,8 @@ p.subtitle {
 
 .manage-item.item-active {
     border-color: var(--primary);
-    background: rgba(99, 102, 241, 0.08);
-    box-shadow: inset 0 0 10px rgba(99, 102, 241, 0.05);
+    background: rgba(var(--primary-rgb), 0.08);
+    box-shadow: inset 0 0 10px rgba(var(--primary-rgb), 0.05);
 }
 
 .btn-select {
@@ -6266,8 +6269,8 @@ p.subtitle {
 
 .home-breadcrumb-btn {
     color: var(--primary);
-    background: rgba(99, 102, 241, 0.1);
-    border-color: rgba(99, 102, 241, 0.2);
+    background: rgba(var(--primary-rgb), 0.1);
+    border-color: rgba(var(--primary-rgb), 0.2);
     padding: 0.4rem 0.6rem;
     transition: all 0.2s ease;
 }
@@ -6643,7 +6646,7 @@ p.subtitle {
     font-family: 'JetBrains Mono', monospace;
     font-weight: 800;
     color: var(--primary);
-    background: rgba(99, 102, 241, 0.1);
+    background: rgba(var(--primary-rgb), 0.1);
     padding: 0.25rem 0.75rem;
     border-radius: 0.5rem;
     min-width: 45px;
@@ -6682,9 +6685,9 @@ p.subtitle {
     display: none;
     align-items: center;
     justify-content: center;
-    background: rgba(99, 102, 241, 0.15) !important;
-    border: 1px solid rgba(99, 102, 241, 0.4) !important;
-    color: #818cf8 !important;
+    background: rgba(var(--primary-rgb), 0.15) !important;
+    border: 1px solid rgba(var(--primary-rgb), 0.4) !important;
+    color: var(--primary-light) !important;
     padding: 0.75rem !important;
     border-radius: 0.75rem !important;
     cursor: pointer;
@@ -6726,10 +6729,10 @@ p.subtitle {
 
 #id-sonos-eq:hover:not(.disabled) {
     border-color: var(--primary) !important;
-    background: rgba(99, 102, 241, 0.1) !important;
+    background: rgba(var(--primary-rgb), 0.1) !important;
     color: var(--primary) !important;
     transform: translateY(-2px);
-    box-shadow: 0 8px 15px rgba(99, 102, 241, 0.2) !important;
+    box-shadow: 0 8px 15px rgba(var(--primary-rgb), 0.2) !important;
 }
 
 
@@ -7396,7 +7399,7 @@ p.subtitle {
 }
 
 .metadata-save-btn {
-    background: rgba(99, 102, 241, 0.2);
+    background: rgba(var(--primary-rgb), 0.2);
     border: 1px solid var(--primary);
     border-radius: 0.4rem;
     color: var(--primary);
@@ -7476,7 +7479,7 @@ p.subtitle {
 
 .info-action-icon-acoustid {
     color: var(--primary);
-    background: rgba(99, 102, 241, 0.15);
+    background: rgba(var(--primary-rgb), 0.15);
 }
 
 .info-action-icon-video {
@@ -7571,8 +7574,8 @@ p.subtitle {
 }
 
 .tag-badge {
-    background: rgba(99, 102, 241, 0.2);
-    border: 1px solid rgba(99, 102, 241, 0.3);
+    background: rgba(var(--primary-rgb), 0.2);
+    border: 1px solid rgba(var(--primary-rgb), 0.3);
     color: var(--text);
     padding: 0.25rem 0.75rem;
     border-radius: 2rem;
@@ -7584,7 +7587,7 @@ p.subtitle {
 }
 
 .tag-badge:hover {
-    background: rgba(99, 102, 241, 0.3);
+    background: rgba(var(--primary-rgb), 0.3);
 }
 
 .tag-remove {
@@ -7661,8 +7664,8 @@ p.subtitle {
 }
 
 .tag-suggestion:hover {
-    background: rgba(99, 102, 241, 0.1);
-    border-color: rgba(99, 102, 241, 0.3);
+    background: rgba(var(--primary-rgb), 0.1);
+    border-color: rgba(var(--primary-rgb), 0.3);
     color: var(--text);
 }
 
@@ -8348,7 +8351,7 @@ input:checked+.slider:before {
     opacity: 1;
     transform: scale(1.04);
     background: var(--primary);
-    box-shadow: 0 4px 24px rgba(99, 102, 241, 0.65);
+    box-shadow: 0 4px 24px rgba(var(--primary-rgb), 0.65);
 }
 
 @media (max-width: 900px) {
@@ -8793,12 +8796,12 @@ input:checked+.slider:before {
 
 /* In the music bar: a .btn-ss-music with a purple tint */
 .btn-ss-music.btn-ss-voice {
-    background: linear-gradient(180deg, rgba(168, 85, 247, 0.38), rgba(99, 102, 241, 0.2));
+    background: linear-gradient(180deg, rgba(168, 85, 247, 0.38), rgba(var(--primary-rgb), 0.2));
     border-color: rgba(196, 181, 253, 0.3);
 }
 
 .btn-ss-music.btn-ss-voice:hover {
-    background: linear-gradient(180deg, rgba(168, 85, 247, 0.55), rgba(99, 102, 241, 0.32));
+    background: linear-gradient(180deg, rgba(168, 85, 247, 0.55), rgba(var(--primary-rgb), 0.32));
 }
 
 .btn-ss-music.btn-ss-voice.listening {
@@ -9672,7 +9675,7 @@ input:checked+.slider:before {
 }
 
 .tag-selection-item:hover {
-    background: rgba(99, 102, 241, 0.1);
+    background: rgba(var(--primary-rgb), 0.1);
     border-color: var(--primary);
     color: white;
     transform: translateY(-2px);
@@ -11075,7 +11078,7 @@ input:checked+.slider:before {
 }
 
 .plug-card.on {
-    border-color: rgba(99, 102, 241, 0.5);
+    border-color: rgba(var(--primary-rgb), 0.5);
     box-shadow: 0 0 0 1px var(--primary-glow);
 }
 
@@ -11506,7 +11509,7 @@ input:checked+.slider:before {
     gap: 0.6rem;
     width: 100%;
     padding: 0.75rem;
-    border: 1px solid rgba(99, 102, 241, 0.5);
+    border: 1px solid rgba(var(--primary-rgb), 0.5);
     border-radius: 0.6rem;
 }
 
@@ -11842,7 +11845,7 @@ input:checked+.slider:before {
     padding: 1.25rem 1rem;
     border: 1px solid var(--card-border);
     border-radius: 1.5rem;
-    background: radial-gradient(circle at 50% 40%, rgba(99, 102, 241, 0.14), transparent 70%), var(--card-bg);
+    background: radial-gradient(circle at 50% 40%, rgba(var(--primary-rgb), 0.14), transparent 70%), var(--card-bg);
 }
 
 .countdown-dial {
@@ -12927,11 +12930,11 @@ button.inventory-thumb {
 
 /* A group: a holder row with its items indented under it */
 .passwords-table .inventory-group-row td {
-    background: rgba(99, 102, 241, 0.08);
+    background: rgba(var(--primary-rgb), 0.08);
 }
 
 .passwords-table .inventory-group-row:hover td {
-    background: rgba(99, 102, 241, 0.13);
+    background: rgba(var(--primary-rgb), 0.13);
 }
 
 .inventory-group-toggle {
@@ -12970,7 +12973,7 @@ button.inventory-thumb {
 }
 
 .inventory-in-group td:first-child {
-    box-shadow: inset 3px 0 0 rgba(99, 102, 241, 0.35);
+    box-shadow: inset 3px 0 0 rgba(var(--primary-rgb), 0.35);
 }
 
 .inventory-lightbox {
@@ -14028,7 +14031,7 @@ button.inventory-thumb {
     display: none;
 }
 .media-top-row .device-card.server-card.selected {
-    box-shadow: 0 0 12px var(--primary-glow), inset 0 0 12px rgba(99, 102, 241, 0.08);
+    box-shadow: 0 0 12px var(--primary-glow), inset 0 0 12px rgba(var(--primary-rgb), 0.08);
 }
 /* Phones: icons only on the switch, and no protocol tag, so the server name has room */
 @media (max-width: 600px) {
@@ -14104,8 +14107,8 @@ button.inventory-thumb {
     gap: 0.25rem;
     padding: 0.2rem 0.3rem 0.2rem 0.7rem;
     border-radius: 999px;
-    background: rgba(99, 102, 241, 0.18);
-    border: 1px solid rgba(99, 102, 241, 0.4);
+    background: rgba(var(--primary-rgb), 0.18);
+    border: 1px solid rgba(var(--primary-rgb), 0.4);
     font-size: 0.85rem;
 }
 
@@ -14299,7 +14302,7 @@ button.inventory-thumb {
 #face-tag-modal .face-singles.drop-target,
 #face-tag-modal .face-person-chip.drop-target {
     outline: 2px solid var(--primary);
-    background: rgba(99, 102, 241, 0.15);
+    background: rgba(var(--primary-rgb), 0.15);
 }
 
 .face-singles {
@@ -14341,8 +14344,8 @@ button.inventory-thumb {
     max-width: 100%;
     padding: 0.05rem 0.45rem;
     border-radius: 999px;
-    background: rgba(99, 102, 241, 0.2);
-    border: 1px solid rgba(99, 102, 241, 0.4);
+    background: rgba(var(--primary-rgb), 0.2);
+    border: 1px solid rgba(var(--primary-rgb), 0.4);
     color: var(--text);
     font-size: 0.65rem;
     line-height: 1.3;
@@ -14389,8 +14392,8 @@ button.inventory-thumb {
 }
 
 .face-tag-selection.active {
-    background: rgba(99, 102, 241, 0.12);
-    border-color: rgba(99, 102, 241, 0.4);
+    background: rgba(var(--primary-rgb), 0.12);
+    border-color: rgba(var(--primary-rgb), 0.4);
 }
 
 .face-selection-actions {
@@ -14410,7 +14413,7 @@ button.inventory-thumb {
 }
 
 .face-person-chip[data-drop-person]:hover {
-    background: rgba(99, 102, 241, 0.3);
+    background: rgba(var(--primary-rgb), 0.3);
 }
 
 .face-new-chip {
@@ -14424,7 +14427,7 @@ button.inventory-thumb {
 }
 
 .face-new-chip:hover {
-    background: rgba(99, 102, 241, 0.18);
+    background: rgba(var(--primary-rgb), 0.18);
 }
 
 .face-drag-badge {
@@ -14615,7 +14618,7 @@ button.inventory-thumb {
 }
 
 .ss-person.on {
-    background: rgba(99, 102, 241, 0.75);
+    background: rgba(var(--primary-rgb), 0.75);
     border-color: rgba(165, 180, 252, 0.8);
     color: #fff;
 }
@@ -15395,4 +15398,199 @@ button.health-leader {
 .playlist-items:not(.grid-view) .browser-item .item-icon.has-thumb {
     width: 44px;
     height: 44px;
+}
+
+/* ---------- Christmas theme (6–31 December; body.xmas is set by xmas.js) ---------- */
+
+body.xmas {
+    --primary: #dc2626;
+    --primary-rgb: 220, 38, 38;
+    --primary-light: #f87171;
+    --primary-lighter: #fca5a5;
+    --primary-glow: rgba(var(--primary-rgb), 0.4);
+    --accent: #22c55e;
+    --bg: #0c1820;
+    background-image:
+        radial-gradient(at 0% 0%, rgba(220, 38, 38, 0.16) 0px, transparent 50%),
+        radial-gradient(at 100% 100%, rgba(34, 197, 94, 0.13) 0px, transparent 50%);
+}
+
+body.xmas h1 {
+    background: linear-gradient(to right, #fff, #fca5a5);
+    -webkit-background-clip: text;
+    background-clip: text;
+}
+
+/* Snow sitting on the roof of each folder tab */
+body.xmas .library-mode-tabs .lib-tab {
+    position: relative;
+}
+
+body.xmas .library-mode-tabs .lib-tab::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 4px;
+    right: 4px;
+    height: 5px;
+    border-radius: 6px 6px 3px 3px;
+    background:
+        radial-gradient(circle at 4px 3px, #fff 3px, transparent 3.5px) 0 1px / 9px 6px repeat-x,
+        linear-gradient(#fff, #fff) 0 0 / 100% 3px no-repeat;
+    opacity: 0.9;
+    pointer-events: none;
+}
+
+/* Falling snow: over the page and the slideshow (its panels go up to 10010), under the slideshow's
+   tag and browse dialogs (10020) and the app's dialogs; clicks go straight through */
+.xmas-snow {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    z-index: 10015;
+}
+
+/* Fairy lights: each <i> is a sagging length of wire with a bulb hanging from its lowest point */
+.xmas-lights {
+    position: fixed;
+    top: -6px;
+    left: 0;
+    right: 0;
+    height: 26px;
+    display: flex;
+    overflow: hidden;
+    pointer-events: none;
+    z-index: 9001;
+}
+
+.xmas-lights i {
+    flex: 0 0 36px;
+    position: relative;
+    height: 100%;
+    --bulb: #ef4444;
+}
+
+.xmas-lights i::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: -8px;
+    height: 16px;
+    border-bottom: 2px solid #1e3a2a;
+    border-radius: 50%;
+}
+
+.xmas-lights i::after {
+    content: '';
+    position: absolute;
+    left: calc(50% - 4px);
+    top: 8px;
+    width: 8px;
+    height: 12px;
+    border-radius: 50% 50% 50% 50% / 40% 40% 60% 60%;
+    border-top: 3px solid #2f4f3a;
+    background: var(--bulb);
+    box-shadow: 0 2px 10px 1px var(--bulb);
+    animation: xmas-twinkle 2.4s ease-in-out infinite;
+}
+
+.xmas-lights i:nth-child(4n+2) { --bulb: #22c55e; }
+.xmas-lights i:nth-child(4n+3) { --bulb: #facc15; }
+.xmas-lights i:nth-child(4n+4) { --bulb: #3b82f6; }
+
+.xmas-lights i:nth-child(3n+1)::after { animation-delay: -0.8s; }
+.xmas-lights i:nth-child(3n+2)::after { animation-delay: -1.6s; }
+.xmas-lights i:nth-child(5n)::after { animation-duration: 3.1s; }
+
+@keyframes xmas-twinkle {
+    0%, 100% { opacity: 1; filter: brightness(1.15); }
+    50% { opacity: 0.45; filter: brightness(0.7); box-shadow: 0 2px 4px 0 var(--bulb); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .xmas-lights i::after { animation: none; }
+}
+
+/* Snow settled on the slideshow's panels and buttons. --xmas-snowcap is a white band with a
+   scalloped lower edge, drawn in a pseudo-element along the top of each one. */
+body.xmas {
+    --xmas-snowcap:
+        radial-gradient(circle at 5px 0, #fff 4.5px, transparent 5px) 0 3px / 10px 6px repeat-x,
+        linear-gradient(#fff, #fff) 0 0 / 100% 4px no-repeat;
+}
+
+/* Round and rounded-square buttons: the cap is clipped to the button's shape */
+body.xmas .btn-ss-music,
+body.xmas .screensaver-controls .ss-control-item button {
+    position: relative;
+    overflow: hidden;
+}
+
+body.xmas .btn-ss-music::before,
+body.xmas .screensaver-controls .ss-control-item button::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 9px;
+    background: var(--xmas-snowcap);
+    opacity: 0.95;
+    pointer-events: none;
+}
+
+/* The music bar's pill (portrait), the map and the headline ticker: a drift along the top */
+body.xmas .screensaver-music-bar::before,
+body.xmas .ss-map-window::after,
+body.xmas .ss-ticker::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 9px;
+    background: var(--xmas-snowcap);
+    filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.3));
+    pointer-events: none;
+    z-index: 1000;   /* over the map's tiles */
+}
+
+body.xmas .screensaver-music-bar::before {
+    top: -3px;
+    left: 34px;   /* along the flat top of the pill, clear of its rounded ends */
+    right: 34px;
+    border-radius: 6px 6px 0 0;
+}
+
+@media (orientation: landscape) and (min-height: 480px) {
+    /* In the side panel the music bar has no box of its own, just its buttons */
+    body.xmas .screensaver-music-bar::before {
+        display: none;
+    }
+
+    /* The calendar and lists cards scroll, so their snow is a layer of the card's own background,
+       which stays put along the top edge while what's in the card scrolls */
+    body.xmas .ss-agenda:not(:empty),
+    body.xmas .ss-shopping:not(:empty) {
+        background: var(--xmas-snowcap), rgba(255, 255, 255, 0.05);
+    }
+
+    body.xmas .ss-lyrics-panel {
+        position: relative;
+    }
+
+    body.xmas .ss-lyrics-panel::before {
+        content: '';
+        position: absolute;
+        top: 0;
+        left: 0;
+        right: 0;
+        height: 9px;
+        background: var(--xmas-snowcap);
+        pointer-events: none;
+        z-index: 1;
+    }
 }
