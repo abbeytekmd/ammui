@@ -58,6 +58,7 @@
     // ---- Falling snow: a canvas over the page that lets clicks through ----
     let canvas = null, ctx = null, w = 0, h = 0, dpr = 1;
     let flakes = [], snowing = false, running = false, last = 0;
+    let videoPlaying = false;   // the snow stops (and the lights hold still) while any video plays
 
     function makeFlake() {
         const r = 0.8 + Math.random() * 2.4;   // bigger flakes are nearer, so fall faster and drift more
@@ -93,6 +94,11 @@
     }
 
     function frame(t) {
+        if (videoPlaying) {
+            running = false;
+            canvas.hidden = true;
+            return;
+        }
         const dt = Math.min(3, (t - last) / 16.67);   // in 60fps frames; capped so a stalled tab doesn't jump
         last = t;
         ctx.clearRect(0, 0, w, h);
@@ -137,15 +143,45 @@
             ctx = canvas.getContext('2d');
             window.addEventListener('resize', resize);
         }
-        canvas.hidden = false;
         resize();
         for (const f of flakes) f.gone = false;
-        if (!running) {
-            running = true;
-            last = performance.now();
-            requestAnimationFrame(frame);
-        }
+        runSnow();
     }
+
+    function runSnow() {
+        if (running || videoPlaying || !canvas || (!snowing && !flakes.length)) return;
+        running = true;
+        canvas.hidden = false;
+        last = performance.now();
+        requestAnimationFrame(frame);
+    }
+
+    // ---- Keep out of the way of video: a canvas redrawing over a playing video makes it stutter ----
+    function checkVideo() {
+        let playing = false;
+        for (const v of document.querySelectorAll('video')) {
+            if (!v.paused && !v.ended) { playing = true; break; }
+        }
+        if (playing === videoPlaying) return;
+        videoPlaying = playing;
+        document.body.classList.toggle('xmas-video', playing);
+        if (!playing) runSnow();   // frame() notices videoPlaying itself and stops the loop
+    }
+    for (const ev of ['playing', 'pause', 'ended', 'emptied']) {
+        document.addEventListener(ev, checkVideo, true);   // media events don't bubble, but they do capture
+    }
+    // ---- The slideshow covers the lights; hide them then, so the browser stops animating them ----
+    const ssOverlay = document.getElementById('screensaver-overlay');
+    function checkSlideshow() {
+        document.body.classList.toggle('xmas-slideshow', !!ssOverlay && ssOverlay.classList.contains('active'));
+    }
+    if (ssOverlay) {
+        new MutationObserver(checkSlideshow).observe(ssOverlay, { attributes: true, attributeFilter: ['class'] });
+        checkSlideshow();
+    }
+
+    // A playing video that's removed from the page fires nothing, so look again now and then
+    setInterval(() => { if (videoPlaying) checkVideo(); }, 3000);
 
     function stopSnow() {
         if (!snowing) return;

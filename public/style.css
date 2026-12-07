@@ -15463,6 +15463,7 @@ body.xmas .library-mode-tabs .lib-tab::before {
     overflow: hidden;
     pointer-events: none;
     z-index: 9001;
+    contain: strict;
 }
 
 .xmas-lights i {
@@ -15505,10 +15506,18 @@ body.xmas .library-mode-tabs .lib-tab::before {
 .xmas-lights i:nth-child(3n+2)::after { animation-delay: -1.6s; }
 .xmas-lights i:nth-child(5n)::after { animation-duration: 3.1s; }
 
+/* Opacity only: it runs on the compositor. Animating filter or box-shadow repaints every bulb every
+   frame, which starves video playback. */
 @keyframes xmas-twinkle {
-    0%, 100% { opacity: 1; filter: brightness(1.15); }
-    50% { opacity: 0.45; filter: brightness(0.7); box-shadow: 0 2px 4px 0 var(--bulb); }
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.45; }
 }
+
+/* While a video plays the bulbs hold still (xmas.js sets the class) */
+body.xmas-video .xmas-lights i::after { animation-play-state: paused; }
+
+/* Under the slideshow they can't be seen, so drop them entirely (xmas.js sets the class) */
+body.xmas-slideshow .xmas-lights { display: none; }
 
 @media (prefers-reduced-motion: reduce) {
     .xmas-lights i::after { animation: none; }
