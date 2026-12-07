@@ -15583,23 +15583,8 @@ body.xmas .screensaver-music-bar::before {
     /* The calendar and lists cards scroll, so their snow is a layer of the card's own background,
        which stays put along the top edge while what's in the card scrolls */
     body.xmas .ss-agenda:not(:empty),
-    body.xmas .ss-shopping:not(:empty) {
-        background: var(--xmas-snowcap), rgba(255, 255, 255, 0.05);
-    }
-
+    body.xmas .ss-shopping:not(:empty),
     body.xmas .ss-lyrics-panel {
-        position: relative;
-    }
-
-    body.xmas .ss-lyrics-panel::before {
-        content: '';
-        position: absolute;
-        top: 0;
-        left: 0;
-        right: 0;
-        height: 9px;
-        background: var(--xmas-snowcap);
-        pointer-events: none;
-        z-index: 1;
+        background: var(--xmas-snowcap), rgba(255, 255, 255, 0.05);
     }
 }
