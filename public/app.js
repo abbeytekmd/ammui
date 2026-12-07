@@ -10971,8 +10971,27 @@ async function handleUpload(event) {
                 if (photoDir) formData.append('photoDir', photoDir);
             }
 
-            const res = await fetch('/api/upload-local-file', { method: 'POST', body: formData });
-            const data = await res.json();
+            // The browser reports a file it can't read (moved since it was picked, locked, or a
+            // cloud-only OneDrive file) as a bare "Failed to fetch", like a network error. Read a
+            // byte first so the two can be told apart.
+            try { await file.slice(0, 1).arrayBuffer(); }
+            catch (readErr) { throw new Error(`Can't read the file from disk (${readErr.name || 'read error'}): moved, locked, or cloud-only?`); }
+
+            // A network failure (server restarting, connection dropped) is retried a few times
+            // before the file counts as failed
+            let res;
+            for (let attempt = 1; ; attempt++) {
+                try {
+                    res = await fetch('/api/upload-local-file', { method: 'POST', body: formData });
+                    break;
+                } catch (netErr) {
+                    if (attempt >= 4) throw new Error(`Couldn't reach the server (${netErr.message})`);
+                    if (current) current.textContent = `${file.name} (retrying ${attempt}/3...)`;
+                    await new Promise(r => setTimeout(r, 1000 * 2 ** (attempt - 1)));
+                }
+            }
+            // A proxy error page (e.g. 413 too large) isn't JSON
+            const data = await res.json().catch(() => ({ error: `${res.status} ${res.statusText}` }));
             if (!res.ok) throw new Error(data.error || 'Upload failed');
             if (data.dateDir && imageExts.has(extOf(pathOf(file)))) photoDirs.set(stemOf(pathOf(file)), data.dateDir);
 
