@@ -2406,6 +2406,13 @@ function renderBrowser(items) {
         if (isFolderA && !isFolderB) return -1;
         if (!isFolderA && isFolderB) return 1;
 
+        // Music albums: oldest first by release year; folders without a year follow, by name
+        if (isFolderA && isFolderB && currentBrowserMode === 'music') {
+            const ya = parseInt(String(a.year || '').match(/\d{4}/)?.[0]) || Infinity;
+            const yb = parseInt(String(b.year || '').match(/\d{4}/)?.[0]) || Infinity;
+            if (ya !== yb) return ya < yb ? -1 : 1;
+        }
+
         // Audio tracks: match the disc/track-number order they get queued in (see addAllToPlaylist/playAll)
         if (!isFolderA && !isFolderB && !isImageItem(a) && !isImageItem(b)) {
             if ((a.discNumber || 1) !== (b.discNumber || 1)) return (a.discNumber || 1) - (b.discNumber || 1);
