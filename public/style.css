@@ -15516,8 +15516,53 @@ body.xmas .library-mode-tabs .lib-tab::before {
 /* While a video plays the bulbs hold still (xmas.js sets the class) */
 body.xmas-video .xmas-lights i::after { animation-play-state: paused; }
 
+/* Tinsel and baubles (a static SVG from xmas.js), draped just behind the lights */
+.xmas-tinsel {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 52px;
+    overflow: hidden;
+    pointer-events: none;
+    z-index: 9000;
+    contain: strict;
+    filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.35));
+}
+
+.xmas-tinsel svg {
+    display: block;
+}
+
+/* Tinsel and baubles across the slideshow's side panel (xmas.js draws them to fit). Only in the
+   landscape panel; elsewhere the panel has no box of its own, so there's no gap to fill. */
+.xmas-panel-decor {
+    display: none;
+}
+
+@media (orientation: landscape) and (min-height: 480px) {
+    /* It takes the place of the panel's spacer, so the spare room is the same, just decorated */
+    body.xmas .ss-side-panel::before {
+        display: none;
+    }
+
+    body.xmas .ss-side-panel > .xmas-panel-decor {
+        display: block;
+        flex: 1 1 0;
+        min-height: 0;
+        overflow: hidden;
+        pointer-events: none;
+        filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.4));
+    }
+
+    .xmas-panel-decor svg {
+        display: block;
+    }
+}
+
 /* Under the slideshow they can't be seen, so drop them entirely (xmas.js sets the class) */
-body.xmas-slideshow .xmas-lights { display: none; }
+body.xmas-slideshow .xmas-lights,
+body.xmas-slideshow .xmas-tinsel { display: none; }
 
 @media (prefers-reduced-motion: reduce) {
     .xmas-lights i::after { animation: none; }
