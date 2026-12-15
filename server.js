@@ -7875,25 +7875,29 @@ app.delete('/api/health/connect/:playerId', (req, res) => {
 // Applying an update fast-forwards the checkout, reinstalls packages only if package files
 // changed, then restarts by exiting for its supervisor to start it again: a service, or the
 // process it was started from (lib/supervisor.js).
+// With "Update automatically on startup" on (the default), the server checks as it starts, before
+// opening the browser or starting its services, and applies an update it finds (autoUpdateOnStartup).
 const bootId = Date.now().toString(36); // lets the UI spot that a restart has happened
 const UPDATE_CHECK_INTERVAL = 24 * 60 * 60 * 1000;
 const UPDATE_CHANNELS = { stable: 'main', dev: 'dev' };
 let updateChannel = UPDATE_CHANNELS[getSetting('updateChannel')] ? getSetting('updateChannel') : 'stable';
+let autoUpdate = getSetting('autoUpdate', true) !== false;
 const channelBranch = () => UPDATE_CHANNELS[updateChannel];
 let updateState = { available: false, behind: 0, commits: [], checkedAt: null, error: null, supported: !isPkg, channel: updateChannel };
 let updateCheckInFlight = null;
 let updateApplying = false;
 
-const git = async (args) => (await execFileAsync('git', args, { cwd: __dirname, windowsHide: true })).stdout.trim();
+// The timeout keeps a start without a network (or a git waiting on credentials) from hanging
+const git = async (args, timeout = 0) => (await execFileAsync('git', args, { cwd: __dirname, windowsHide: true, timeout })).stdout.trim();
 
-function checkForUpdates() {
+function checkForUpdates({ timeout = 0 } = {}) {
     if (isPkg) return Promise.resolve(updateState);
     if (updateCheckInFlight) return updateCheckInFlight;
     updateCheckInFlight = (async () => {
         try {
             const branch = channelBranch();
             const target = `origin/${branch}`;
-            await git(['fetch', '--quiet', 'origin', branch]);
+            await git(['fetch', '--quiet', 'origin', branch], timeout);
             // On the other channel's branch: switching is the update, even if it brings no new commits
             const switching = (await git(['rev-parse', '--abbrev-ref', 'HEAD'])) !== branch;
             const behind = parseInt(await git(['rev-list', '--count', `HEAD..${target}`]), 10) || 0;
@@ -7903,7 +7907,7 @@ function checkForUpdates() {
             if (available && !updateState.available) terminalLog(`[UPDATE] Update available on ${branch}: ${behind} new commit${behind !== 1 ? 's' : ''}`);
             updateState = { ...updateState, available, switching, behind, commits, checkedAt: Date.now(), error: null };
         } catch (err) {
-            const msg = (err.stderr || err.message || '').trim().split('\n')[0];
+            const msg = err.killed ? 'timed out reaching GitHub' : (err.stderr || err.message || '').trim().split('\n')[0];
             console.warn('[UPDATE] Check failed:', msg);
             updateState = { ...updateState, checkedAt: Date.now(), error: msg };
         } finally {
@@ -7916,13 +7920,16 @@ function checkForUpdates() {
 
 function scheduleUpdateChecks() {
     if (isPkg) return;
-    setTimeout(checkForUpdates, 30 * 1000);
+    // Already checked if it looked for an update as it started
+    if (!updateState.checkedAt) setTimeout(checkForUpdates, 30 * 1000);
     setInterval(checkForUpdates, UPDATE_CHECK_INTERVAL);
 }
 
+const updateStatus = () => ({ ...updateState, channel: updateChannel, autoUpdate, applying: updateApplying, bootId });
+
 app.get('/api/updates/check', async (req, res) => {
     if (req.query.refresh === '1') await checkForUpdates();
-    res.json({ ...updateState, channel: updateChannel, applying: updateApplying, bootId });
+    res.json(updateStatus());
 });
 
 // Picks the branch to follow; nothing changes until the update is applied.
@@ -7934,39 +7941,39 @@ app.post('/api/updates/channel', async (req, res) => {
     setSetting('updateChannel', channel);
     console.log(`[UPDATE] Following the ${channel} channel (${channelBranch()} branch)`);
     await checkForUpdates();
-    res.json({ ...updateState, channel: updateChannel, applying: updateApplying, bootId });
+    res.json(updateStatus());
+});
+
+app.post('/api/updates/auto', (req, res) => {
+    autoUpdate = req.body?.enabled !== false;
+    setSetting('autoUpdate', autoUpdate);
+    console.log(`[UPDATE] Automatic updates on startup ${autoUpdate ? 'on' : 'off'}`);
+    res.json(updateStatus());
 });
 
 // Exits for the supervisor to start a fresh server: lib/supervisor.js waits for its restart exit
-// code; a service (systemd) starts it again whatever the code.
-function restartServer() {
-    try { fs.writeFileSync(restartMarkerPath, String(Date.now())); } catch { /* the browser may open again */ }
+// code; a service (systemd) starts it again whatever the code. The marker stops the new server
+// opening a second browser, for a restart asked for from a page that's open (and reloads itself).
+function restartServer({ marker = true } = {}) {
+    if (marker) try { fs.writeFileSync(restartMarkerPath, String(Date.now())); } catch { /* the browser may open again */ }
     console.log('[SYSTEM] Restarting...');
     setTimeout(() => process.exit(Number(process.env.AMMUI_RESTART_EXIT) || 0), 200);
 }
 
-app.post('/api/updates/apply', async (req, res) => {
-    res.writeHead(200, {
-        'Content-Type': 'text/event-stream',
-        'Cache-Control': 'no-cache',
-        'Connection': 'keep-alive'
-    });
-    const send = (obj) => res.write(`data: ${JSON.stringify(obj)}\n\n`);
-    const fail = (message) => {
-        console.error('[UPDATE] Failed:', message);
-        send({ error: message });
-        res.end();
-        updateApplying = false;
-    };
-
-    if (isPkg) return fail('Updates are not supported in the packaged .exe build');
-    if (updateApplying) return fail('An update is already in progress');
+// Brings the checkout up to date with its channel's branch, reporting progress through send.
+// Throws if it can't; on success the caller restarts the server. An automatic update leaves alone
+// a folder with any local changes, and never switches channel (that waits for Update & Restart).
+async function applyUpdate(send, { auto = false } = {}) {
+    if (isPkg) throw new Error('Updates are not supported in the packaged .exe build');
+    if (updateApplying) throw new Error('An update is already in progress');
     updateApplying = true;
-
     try {
         send({ message: 'Checking for local changes...', progress: 10 });
         const dirty = (await git(['status', '--porcelain', '--untracked-files=no'])).split('\n').filter(Boolean)
             .map(l => l.trim().replace(/^\S+\s+/, ''));
+        if (auto && dirty.length) {
+            throw new Error(`the app folder has uncommitted changes (${dirty.slice(0, 5).join(', ')})`);
+        }
         // npm rewrites these during an install (an earlier update's, or one run by hand); they come
         // back from GitHub's copy anyway, so put them back rather than refusing to update
         const npmFiles = ['package.json', 'package-lock.json'];
@@ -7977,21 +7984,23 @@ app.post('/api/updates/apply', async (req, res) => {
         }
         const others = dirty.filter(f => !npmFiles.includes(f));
         if (others.length) {
-            return fail(`The app folder has uncommitted changes (${others.slice(0, 5).join(', ')}). Commit or discard them first.`);
+            throw new Error(`The app folder has uncommitted changes (${others.slice(0, 5).join(', ')}). Commit or discard them first.`);
         }
 
         send({ message: 'Downloading update...', progress: 30 });
         const branch = channelBranch();
-        await git(['fetch', '--quiet', 'origin', branch]);
+        await git(['fetch', '--quiet', 'origin', branch], auto ? 60000 : 0);
         const oldHead = await git(['rev-parse', 'HEAD']);
         if ((await git(['rev-parse', '--abbrev-ref', 'HEAD'])) === branch) {
             await git(['merge', '--ff-only', `origin/${branch}`]);
+        } else if (auto) {
+            throw new Error(`switching to the ${branch} branch is left for Update & Restart in Settings`);
         } else {
             // The switch resets the branch to GitHub's copy, so refuse if that would lose commits made here
             const localBranch = (await git(['branch', '--list', branch])) ? [`refs/heads/${branch}`] : [];
             const unpushed = parseInt(await git(['rev-list', '--count', 'HEAD', ...localBranch, '--not', '--remotes']), 10) || 0;
             if (unpushed) {
-                return fail(`This copy has ${unpushed} commit${unpushed !== 1 ? 's' : ''} that aren't on GitHub. Push or remove them before switching channel.`);
+                throw new Error(`This copy has ${unpushed} commit${unpushed !== 1 ? 's' : ''} that aren't on GitHub. Push or remove them before switching channel.`);
             }
             send({ message: `Switching to the ${branch} branch...`, progress: 40 });
             await git(['checkout', '--quiet', '-B', branch, '--track', `origin/${branch}`]);
@@ -8006,14 +8015,56 @@ app.post('/api/updates/apply', async (req, res) => {
             // --no-save keeps it from rewriting package.json/package-lock.json, which would block the next update.
             await execAsync('npm install --no-save --no-audit --no-fund', { cwd: __dirname, windowsHide: true, maxBuffer: 16 * 1024 * 1024 });
         }
+    } catch (err) {
+        updateApplying = false;
+        throw err;
+    }
+}
 
+app.post('/api/updates/apply', async (req, res) => {
+    res.writeHead(200, {
+        'Content-Type': 'text/event-stream',
+        'Cache-Control': 'no-cache',
+        'Connection': 'keep-alive'
+    });
+    const send = (obj) => res.write(`data: ${JSON.stringify(obj)}\n\n`);
+    try {
+        await applyUpdate(send);
         send({ message: 'Restarting...', progress: 90, complete: true, bootId });
         res.end();
         restartServer();
     } catch (err) {
-        fail((err.stderr || err.message || '').trim() || 'Unknown error');
+        const message = (err.stderr || err.message || '').trim() || 'Unknown error';
+        console.error('[UPDATE] Failed:', message);
+        send({ error: message });
+        res.end();
     }
 });
+
+// Looks for an update as the server starts and applies it. Resolves true when the server is about
+// to restart onto the new version (so the caller skips the rest of its start-up), false otherwise:
+// switched off, nothing new, no network, or an update it can't apply safely on its own.
+async function autoUpdateOnStartup() {
+    if (isPkg || !autoUpdate) return false;
+    console.log('[UPDATE] Checking for updates...');
+    const state = await checkForUpdates({ timeout: 20000 });
+    if (state.error || !state.available) return false;
+    if (state.switching) {
+        terminalLog(`[UPDATE] Not updating automatically: switching to the ${channelBranch()} branch is left for Update & Restart in Settings`);
+        return false;
+    }
+    try {
+        await applyUpdate(({ message }) => message && console.log(`[UPDATE] ${message}`), { auto: true });
+    } catch (err) {
+        const message = (err.stderr || err.message || '').trim().split('\n')[0] || 'Unknown error';
+        terminalLog(`[UPDATE] Not updating automatically: ${message}`);
+        return false;
+    }
+    terminalLog('[UPDATE] Updated: restarting onto the new version');
+    // No marker: nothing has opened a browser yet, so the restarted server should
+    restartServer({ marker: false });
+    return true;
+}
 
 // Everything beyond the web server itself. The name is announced on the network and used for
 // backups, so a new install waits until it has been named in the UI (POST /api/settings/general).
@@ -8067,9 +8118,12 @@ http.createServer(app)
     })
     .listen(port, () => {
         console.log(`AMMUI server listening at http://localhost:${port}`);
-        runStartupOnBoot();
-        if (settings.deviceName) startServices();
-        else openToName();
+        autoUpdateOnStartup().then(restarting => {
+            if (restarting) return;
+            runStartupOnBoot();
+            if (settings.deviceName) startServices();
+            else openToName();
+        });
     });
 
 // The server's name from Settings is also its address on the network: <name>.local

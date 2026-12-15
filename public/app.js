@@ -14012,6 +14012,12 @@ function renderUpdateInfo() {
         channelSelect.disabled = !info.supported || info.applying;
     }
 
+    const autoInput = document.getElementById('update-auto-input');
+    if (autoInput) {
+        autoInput.checked = info.autoUpdate !== false;
+        autoInput.disabled = !info.supported;
+    }
+
     const statusText = document.getElementById('update-status-text');
     if (statusText) {
         if (!info.supported) statusText.textContent = 'Updates are not available in the packaged .exe build';
@@ -14047,6 +14053,23 @@ async function setUpdateChannel(channel) {
         updateInfo = data;
     } catch (err) {
         showToast(`Couldn't change channel: ${err.message}`, 'error', 5000);
+    }
+    renderUpdateInfo();
+}
+
+async function setAutoUpdate(enabled) {
+    try {
+        const res = await fetch('/api/updates/auto', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ enabled })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || res.statusText);
+        updateInfo = data;
+        showToast(enabled ? 'Updates will install automatically on startup' : 'Automatic updates turned off', 'success', 2500);
+    } catch (err) {
+        showToast(`Couldn't change the setting: ${err.message}`, 'error', 5000);
     }
     renderUpdateInfo();
 }

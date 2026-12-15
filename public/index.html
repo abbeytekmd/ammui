@@ -1608,6 +1608,14 @@
                                 <button id="btn-update-check" onclick="checkForUpdates(true)" class="btn-control ghost">Check Now</button>
                                 <span id="update-status-text" class="settings-hint" style="margin:0;">Checking...</span>
                             </div>
+                            <label class="settings-check" style="margin-top: 0.75rem;">
+                                <input type="checkbox" id="update-auto-input" onchange="setAutoUpdate(this.checked)">
+                                <span>Update automatically on startup
+                                    <span class="settings-hint">When the server starts, it checks for an update and, if
+                                        there is one, installs it and restarts before opening. It leaves the update to
+                                        you if the app folder has local changes or the channel was changed.</span>
+                                </span>
+                            </label>
                             <ul id="update-commit-list" class="update-commit-list" style="display: none;"></ul>
                             <div id="update-progress-container" class="update-progress-container" style="display: none; margin-top: 1rem;">
                                 <div class="update-progress-row">

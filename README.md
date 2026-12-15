@@ -696,7 +696,7 @@ Art is looked up in this order: a `folder.jpg`, `cover.jpg`, `folder.png`, `cove
 * **Server Settings → General → Local Library**: file counts and sizes for what is stored on the server.
 * **Server Settings → Integrations**: the Discogs token (album art and filename identification), AcoustID key (audio fingerprinting), YouTube key.
 * **Server Settings → Backup**: back up to, and restore from, an S3 bucket. See [Backup and restore](#backup-and-restore).
-* **Server Settings → Updates**: AMMUI checks GitHub for a new version shortly after it starts and then once a day, and shows a badge in the menu when one is available.
+* **Server Settings → Updates**: AMMUI checks GitHub for a new version as it starts and then once a day, and shows a badge in the menu when one is available. With **Update automatically on startup** on (the default), an update found as it starts is installed straight away and the server restarts onto it before opening the browser. It leaves the update for **Update & Restart** if the app folder has uncommitted changes or the channel was just changed, and starts as normal if GitHub can't be reached within 20 seconds.
 
 ### Backup and restore
 
