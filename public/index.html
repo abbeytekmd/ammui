@@ -988,6 +988,7 @@
                 <button data-tab="games" class="settings-tab" onclick="switchSettingsTab('games', this)">Family</button>
                 <button data-tab="tags" class="settings-tab" onclick="switchSettingsTab('tags', this)">Tags</button>
                 <button data-tab="backup" class="settings-tab" onclick="switchSettingsTab('backup', this)">Backup</button>
+                <button data-tab="filesync" class="settings-tab" onclick="switchSettingsTab('filesync', this)">File Sync</button>
                 <button class="settings-tab" data-tab="peerlink" onclick="switchSettingsTab('peerlink', this)">Peer Link</button>
                 <button data-tab="updates" class="settings-tab" onclick="switchSettingsTab('updates', this)">Updates<span id="update-badge-tab" class="update-badge update-badge-inline" style="display: none;"></span></button>
                 <button data-tab="tools" class="settings-tab" onclick="switchSettingsTab('tools', this)">Tools</button>
@@ -1701,6 +1702,37 @@
                                 <select class="alarms-input peer-share-scope" onchange="setPeerShareScope(this.value)"></select>
                             </label>
                             <ul id="peer-share-list" class="peer-link-list"></ul>
+                        </div>
+                    </div>
+                </div>
+                <div id="settings-filesync" class="settings-panel">
+                    <div class="manage-section">
+                        <h3>File Sync</h3>
+                        <p class="settings-hint">Folders on this server (or a network share it can reach) that are checked
+                            once a day for photos, videos and music. Anything not already in the local library is copied
+                            in: photos and videos filed by their date, music by artist and album. What each file is comes
+                            from its type. The originals are left where they are.</p>
+                        <div class="file-sync-add">
+                            <input type="text" id="file-sync-path" class="alarms-input" spellcheck="false" autocomplete="off"
+                                placeholder="e.g. D:\Photos, \\nas\music or /mnt/media" aria-label="Folder path"
+                                onkeydown="if(event.key==='Enter') addFileSyncFolder()">
+                            <button type="button" class="btn-control btn-small primary" onclick="addFileSyncFolder()">Add</button>
+                        </div>
+                        <div id="file-sync-list" class="calendar-settings-list">
+                            <span class="settings-hint">Loading...</span>
+                        </div>
+                        <div id="file-sync-status" class="calendar-status"></div>
+                    </div>
+                    <div class="manage-section" style="margin-top: 1.5rem;">
+                        <h3>Sync</h3>
+                        <div class="settings-group">
+                            <p id="file-sync-schedule" class="settings-hint"></p>
+                            <div style="display:flex; gap:0.75rem; align-items:center; flex-wrap:wrap;">
+                                <button id="btn-file-sync-run" class="btn-control btn-seek" onclick="runFileSync()">Sync Now</button>
+                                <button id="btn-file-sync-cancel" class="btn-control ghost" onclick="cancelFileSync()" hidden>Stop</button>
+                            </div>
+                            <div id="file-sync-progress" class="settings-hint" style="margin-top:0.75rem;"></div>
+                            <ul id="file-sync-log" class="file-sync-log"></ul>
                         </div>
                     </div>
                 </div>

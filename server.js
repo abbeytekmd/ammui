@@ -68,10 +68,11 @@ import {
     listInventoryGroups, getInventoryGroup, saveInventoryGroup, deleteInventoryGroup,
     listInventoryItems, getInventoryItem, saveInventoryItem, setInventoryItemPicture, getInventoryItemPicture, deleteInventoryItem,
     getFacePeople, getFaceSamples, addFaceSamples, deleteFaceSample, deleteFacePerson, getFaceScan, setFaceScans, getPhotoHash, setPhotoHash,
-    getIphoneImports, addIphoneImport,
+    getIphoneImports, addIphoneImport, getFileSyncImports, addFileSyncImport,
 } from './lib/db.js';
 import { useSecretKeyIn, encryptSecret, decryptSecret } from './lib/secret-box.js';
 import { createIphoneImporter } from './lib/iphone-import.js';
+import { createFolderSync } from './lib/folder-sync.js';
 import { PeerListener, PeerConnections, PeerError, derivePeerKey, DEFAULT_PEER_PORT, MIN_PEER_PASSWORD } from './lib/peer-link.js';
 import { GAMES_SERVICE, GAMES_SERVICE_VERSION, SNAPSHOT_DAYS, KEEP_MS as PEER_GAMES_KEEP_MS, gamesServiceRouter, GameResultsSync } from './lib/peer-services/games.js';
 import { MEDIA_SERVICE, MEDIA_SERVICE_VERSION, ShareRules, libraryTagIndex, cleanLibraryPath, mediaServiceRouter, PeerMediaServer, mountPeerMediaRoutes } from './lib/peer-services/media.js';
@@ -5247,34 +5248,8 @@ app.post('/api/upload-local-file', upload.single('file'), async (req, res) => {
             return res.json({ success: true, filename, ...result });
 
         } else {
-            let artist = 'Unknown Artist';
-            let album = 'Unknown Album';
-            let title = path.basename(filename, ext);
-
-            try {
-                const metadata = await mm.parseFile(req.file.path);
-                artist = metadata.common.artist || artist;
-                album = metadata.common.album || album;
-                title = metadata.common.title || title;
-            } catch (e) { /* ignore */ }
-
-            const musicDir = path.join(localDir, 'music');
-            const safeArtist = safeName(artist);
-            const safeAlbum = safeName(album);
-            const safeTitle = safeName(title);
-
-            const artistDir = findCaseInsensitivePath(musicDir, safeArtist);
-            const targetDir = findCaseInsensitivePath(artistDir, safeAlbum);
-            if (!fs.existsSync(targetDir)) fs.mkdirSync(targetDir, { recursive: true });
-
-            const targetPath = path.join(targetDir, `${safeTitle}${ext}`);
-            if (fs.existsSync(targetPath)) {
-                fs.unlinkSync(req.file.path);
-                return res.json({ success: true, filename, skipped: true });
-            }
-
-            fs.renameSync(req.file.path, targetPath);
-            return res.json({ success: true, filename, type: 'music', artist, album, title });
+            const result = await fileLocalMusic(req.file.path, filename);
+            return res.json({ success: true, filename, ...result });
         }
     } catch (err) {
         console.error('[upload-local-file] error:', err);
@@ -5291,7 +5266,8 @@ app.post('/api/upload-local-file', upload.single('file'), async (req, res) => {
 // photo went to). detectPictureDate falls back to filename / folder-name dates when there's no
 // readable EXIF, which is what we want for phone/WhatsApp names. A file already there is skipped
 // (and the temp file removed). Answers { type, year, month, dateDir } or { skipped, dateDir }.
-async function fileLocalMedia(tempPath, filename, { hintSegments, livePhoto = false, photoDir = null } = {}) {
+// `keepSource`: tempPath is someone's own file (File Sync), copied in and left where it is.
+async function fileLocalMedia(tempPath, filename, { hintSegments, livePhoto = false, photoDir = null, keepSource = false } = {}) {
     const localDir = path.join(__dirname, 'local');
     const isVideo = VIDEO_EXTS.has(path.extname(filename).toLowerCase());
     const detected = await detectPictureDate(tempPath, { hintFilename: filename, hintSegments, useBirthtime: false });
@@ -5303,14 +5279,83 @@ async function fileLocalMedia(tempPath, filename, { hintSegments, livePhoto = fa
 
     const finalPath = path.join(finalDir, filename);
     if (fs.existsSync(finalPath)) {
-        fs.unlinkSync(tempPath);
+        if (!keepSource) fs.unlinkSync(tempPath);
         return { skipped: true, dateDir };
     }
 
-    fs.renameSync(tempPath, finalPath);
+    if (keepSource) await copyKeepingTimes(tempPath, finalPath);
+    else fs.renameSync(tempPath, finalPath);
     if (live) console.log(`[UPLOAD] Live Photo video ${filename} filed beside its photo`);
     return { type: live ? 'live' : isVideo ? 'video' : 'image', year: detected?.year, month: detected?.month, dateDir };
 }
+
+// Files a music track into local/music/<Artist>/<Album>/<Title>.<ext> from its tags (the file
+// name when it has none). A track already there is skipped. srcPath is moved in, or with
+// `keepSource` copied in and left where it is. Answers { type, artist, album, title } or { skipped }.
+async function fileLocalMusic(srcPath, filename, { keepSource = false } = {}) {
+    const ext = path.extname(filename).toLowerCase();
+    let artist = 'Unknown Artist';
+    let album = 'Unknown Album';
+    let title = path.basename(filename, ext);
+    try {
+        const metadata = await mm.parseFile(srcPath, { duration: false, skipCovers: true });
+        artist = metadata.common.albumartist || metadata.common.artist || artist;
+        album = metadata.common.album || album;
+        title = metadata.common.title || title;
+    } catch (e) { /* untagged: the file name */ }
+
+    const artistDir = findCaseInsensitivePath(path.join(__dirname, 'local', 'music'), safeName(artist));
+    const targetDir = findCaseInsensitivePath(artistDir, safeName(album));
+    const targetPath = path.join(targetDir, `${safeName(title)}${ext}`);
+    if (fs.existsSync(targetPath)) {
+        if (!keepSource) fs.unlinkSync(srcPath);
+        return { skipped: true };
+    }
+    fs.mkdirSync(targetDir, { recursive: true });
+    if (keepSource) await copyKeepingTimes(srcPath, targetPath);
+    else fs.renameSync(srcPath, targetPath);
+    return { type: 'music', artist, album, title };
+}
+
+// A straight copy (the OS's own, so fast), keeping the file's modified time
+async function copyKeepingTimes(src, dest) {
+    await fs.promises.copyFile(src, dest, fs.constants.COPYFILE_EXCL);
+    try {
+        const st = await fs.promises.stat(src);
+        await fs.promises.utimes(dest, st.atime, st.mtime);
+    } catch (e) { /* the copy is what matters */ }
+}
+
+// ─── File Sync: folders checked daily for media to copy into the library ─────────────────────
+// See lib/folder-sync.js. Made on first use: the extension lists it needs are defined further down.
+let folderSyncInstance = null;
+const folderSync = () => folderSyncInstance ??= createFolderSync({
+    settings: { get: () => getSetting('fileSync', {}), save: v => setSetting('fileSync', v) },
+    ledger: { all: getFileSyncImports, add: addFileSyncImport },
+    fileMedia: (src, filename, { kind, ...opts }) => kind === 'music'
+        ? fileLocalMusic(src, filename, { keepSource: true })
+        : fileLocalMedia(src, filename, { ...opts, keepSource: true }),
+    imageExts: IMAGE_EXTS,
+    videoExts: VIDEO_EXTS,
+    audioExts: AUDIO_EXTS,
+    skipDirs: [path.join(__dirname, 'local'), path.join(__dirname, 'uploads')],
+    onImported: () => markDirty(SERVER_UDN, findDeviceByUdn),
+    log: msg => console.log(msg),
+});
+
+const fileSyncRoute = fn => async (req, res) => {
+    try {
+        await fn(req);
+        res.json(folderSync().status());
+    } catch (err) {
+        res.status(400).json({ error: err.message });
+    }
+};
+app.get('/api/file-sync', fileSyncRoute(() => { }));
+app.post('/api/file-sync/folders', express.json(), fileSyncRoute(req => folderSync().addFolder(req.body?.path)));
+app.delete('/api/file-sync/folders/:id', fileSyncRoute(req => folderSync().removeFolder(req.params.id)));
+app.post('/api/file-sync/run', express.json(), fileSyncRoute(req => folderSync().run(req.body?.id || null)));
+app.post('/api/file-sync/cancel', fileSyncRoute(() => folderSync().cancel()));
 
 // ─── Importing from an iPhone plugged into this computer ────────────────────────────────────
 // Seen when it's plugged in; nothing is imported until someone says so (see lib/iphone-import.js)
@@ -8082,6 +8127,7 @@ function startServices() {
     scheduleUpdateChecks();
     startIndexScheduler(findDeviceByUdn);
     iphoneImporter().start();
+    folderSync().start();
     smartHome.startBackgroundDiscovery();
     applyPeerListener();
     // What each connected server offers, and its name, can change when it's updated or renamed

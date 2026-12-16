@@ -4484,6 +4484,50 @@ p.subtitle {
     white-space: nowrap;
 }
 
+/* Settings → File Sync */
+.file-sync-add {
+    display: flex;
+    gap: 0.5rem;
+    margin-bottom: 0.75rem;
+}
+
+.file-sync-add input {
+    flex: 1;
+    min-width: 0;
+}
+
+.file-sync-info {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+}
+
+.file-sync-path {
+    font-weight: 600;
+    font-size: 0.9rem;
+    overflow-wrap: anywhere;
+}
+
+.file-sync-info .calendar-settings-host {
+    white-space: normal;
+}
+
+.file-sync-error {
+    color: var(--danger, #f87171);
+}
+
+.file-sync-log {
+    list-style: none;
+    margin: 0.5rem 0 0;
+    padding: 0;
+    max-height: 12rem;
+    overflow-y: auto;
+    font-size: 0.75rem;
+    color: var(--text-muted);
+}
+
 /* Settings → Tags */
 .tags-settings-filter {
     width: 100%;

@@ -4688,6 +4688,7 @@ const SETTINGS_TAB_HOOKS = {
     slideshow: { enter: () => renderSlideshowFolders() }, // server names may have turned up since
     tools: { enter: () => loadToolsStatus() },
     startup: { enter: () => loadStartupSettings() },
+    filesync: { enter: () => loadFileSync(), leave: () => clearTimeout(fileSyncTimer) },
     smarthome: { enter: () => loadPlugSettings() },
     peerlink: { enter: () => loadPeerLinkSettings() },
     tags: { enter: () => loadTagSettings() },
@@ -5092,6 +5093,102 @@ async function runStartupCommandNow() {
     } catch (err) {
         showToast(err.message);
     }
+}
+
+// Settings → File Sync: folders checked daily for media to copy into the local library
+let fileSyncTimer = null;
+
+async function loadFileSync() {
+    clearTimeout(fileSyncTimer);
+    try {
+        const res = await fetch('/api/file-sync');
+        renderFileSync(await res.json());
+    } catch (err) {
+        document.getElementById('file-sync-list').innerHTML = '<span class="settings-hint">Could not load the folders.</span>';
+    }
+}
+
+function renderFileSync(data) {
+    const listEl = document.getElementById('file-sync-list');
+    if (!listEl) return;
+    const job = data.job;
+    const running = !!job?.running;
+    const when = t => t ? new Date(t).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '';
+    const folders = data.folders || [];
+
+    listEl.innerHTML = folders.length ? folders.map(f => {
+        const r = f.lastResult;
+        const last = !f.lastRun ? 'Not synced yet'
+            : r?.error ? `Last sync ${when(f.lastRun)}: ${r.error}`
+            : `Last sync ${when(f.lastRun)}: ${r?.imported || 0} copied in${r?.failed ? `, ${r.failed} failed` : ''}`;
+        return `
+            <div class="calendar-settings-row file-sync-row">
+                <div class="file-sync-info">
+                    <span class="file-sync-path">${escapeHtml(f.path)}</span>
+                    <span class="calendar-settings-host${r?.error ? ' file-sync-error' : ''}">${escapeHtml(last)}</span>
+                </div>
+                <button class="btn-control btn-small" onclick="runFileSync('${f.id}')" ${running ? 'disabled' : ''}>Sync</button>
+                <button class="btn-control btn-small" onclick="removeFileSyncFolder('${f.id}')" ${running ? 'disabled' : ''}>Remove</button>
+            </div>`;
+    }).join('') : '<span class="settings-hint">No folders yet.</span>';
+
+    document.getElementById('file-sync-schedule').textContent = !folders.length ? 'Add a folder to start.'
+        : `${data.lastRun ? `Last synced ${when(data.lastRun)}. ` : ''}Next sync ${running ? 'after this one' : data.nextRun <= Date.now() + 15 * 60000 ? 'within a few minutes' : when(data.nextRun)}.`;
+    const runBtn = document.getElementById('btn-file-sync-run');
+    runBtn.disabled = running || !folders.length;
+    document.getElementById('btn-file-sync-cancel').hidden = !running;
+
+    const progress = document.getElementById('file-sync-progress');
+    if (!job) progress.textContent = '';
+    else if (running) progress.textContent = job.total
+        ? `Copying ${job.done} of ${job.total}${job.current ? `: ${job.current}` : ''}`
+        : `Looking in ${job.folder}...`;
+    else progress.textContent = `${job.cancelled ? 'Stopped' : 'Finished'} ${when(job.finishedAt)}: ${job.imported} copied in, `
+        + `${job.skipped} already in the library${job.failed ? `, ${job.failed} failed` : ''}.`;
+    document.getElementById('file-sync-log').innerHTML = (job?.log || []).slice().reverse().map(l =>
+        `<li class="${l.kind === 'failed' ? 'file-sync-error' : ''}">${escapeHtml(l.text)}</li>`).join('');
+
+    clearTimeout(fileSyncTimer);
+    if (running && settingsTabOpen('filesync')) fileSyncTimer = setTimeout(loadFileSync, 1000);
+}
+
+async function fileSyncRequest(url, options, okText) {
+    try {
+        const res = await fetch(url, options);
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+        renderFileSync(data);
+        if (okText) setCalendarSettingsStatus('file-sync-status', okText, false);
+        return true;
+    } catch (err) {
+        setCalendarSettingsStatus('file-sync-status', err.message, true);
+        return false;
+    }
+}
+
+async function addFileSyncFolder() {
+    const input = document.getElementById('file-sync-path');
+    const folder = input.value.trim();
+    if (!folder) return input.focus();
+    const ok = await fileSyncRequest('/api/file-sync/folders', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: folder })
+    }, 'Folder added. It is synced daily, or use Sync to copy it in now.');
+    if (ok) input.value = '';
+}
+
+function removeFileSyncFolder(id) {
+    if (!confirm('Stop syncing this folder? What has already been copied in stays in the library.')) return;
+    fileSyncRequest(`/api/file-sync/folders/${encodeURIComponent(id)}`, { method: 'DELETE' }, 'Folder removed.');
+}
+
+function runFileSync(id) {
+    fileSyncRequest('/api/file-sync/run', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: id || null })
+    }, '');
+}
+
+function cancelFileSync() {
+    fileSyncRequest('/api/file-sync/cancel', { method: 'POST' }, '');
 }
 
 // Settings → Tools: which external programs (ffmpeg, yt-dlp, ...) the server can run.
