@@ -5326,19 +5326,23 @@ async function copyKeepingTimes(src, dest) {
     } catch (e) { /* the copy is what matters */ }
 }
 
-// ─── File Sync: folders checked daily for media to copy into the library ─────────────────────
+// ─── File Sync: folders (local, or in Nextcloud) checked for media to copy into the library ──
 // See lib/folder-sync.js. Made on first use: the extension lists it needs are defined further down.
+// A local folder's files are copied in and left there; a Nextcloud download is moved in.
 let folderSyncInstance = null;
 const folderSync = () => folderSyncInstance ??= createFolderSync({
     settings: { get: () => getSetting('fileSync', {}), save: v => setSetting('fileSync', v) },
     ledger: { all: getFileSyncImports, add: addFileSyncImport },
-    fileMedia: (src, filename, { kind, ...opts }) => kind === 'music'
-        ? fileLocalMusic(src, filename, { keepSource: true })
-        : fileLocalMedia(src, filename, { ...opts, keepSource: true }),
+    fileMedia: (src, filename, { kind, keepSource = true, ...opts }) => kind === 'music'
+        ? fileLocalMusic(src, filename, { keepSource })
+        : fileLocalMedia(src, filename, { ...opts, keepSource }),
     imageExts: IMAGE_EXTS,
     videoExts: VIDEO_EXTS,
     audioExts: AUDIO_EXTS,
     skipDirs: [path.join(__dirname, 'local'), path.join(__dirname, 'uploads')],
+    workDir: path.join(__dirname, 'uploads', 'nextcloud'),
+    encrypt: encryptSecret,
+    decrypt: decryptSecret,
     onImported: () => markDirty(SERVER_UDN, findDeviceByUdn),
     log: msg => console.log(msg),
 });
@@ -5353,6 +5357,7 @@ const fileSyncRoute = fn => async (req, res) => {
 };
 app.get('/api/file-sync', fileSyncRoute(() => { }));
 app.post('/api/file-sync/folders', express.json(), fileSyncRoute(req => folderSync().addFolder(req.body?.path)));
+app.post('/api/file-sync/nextcloud', express.json(), fileSyncRoute(req => folderSync().addNextcloud(req.body || {})));
 app.delete('/api/file-sync/folders/:id', fileSyncRoute(req => folderSync().removeFolder(req.params.id)));
 app.post('/api/file-sync/run', express.json(), fileSyncRoute(req => folderSync().run(req.body?.id || null)));
 app.post('/api/file-sync/cancel', fileSyncRoute(() => folderSync().cancel()));

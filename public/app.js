@@ -5121,11 +5121,14 @@ function renderFileSync(data) {
         const last = !f.lastRun ? 'Not synced yet'
             : r?.error ? `Last sync ${when(f.lastRun)}: ${r.error}`
             : `Last sync ${when(f.lastRun)}: ${r?.imported || 0} copied in${r?.failed ? `, ${r.failed} failed` : ''}`;
+        const how = f.type === 'nextcloud'
+            ? `Checked every hour${f.deleteAfter ? ', removed from Nextcloud once copied in' : ''}. `
+            : '';
         return `
             <div class="calendar-settings-row file-sync-row">
                 <div class="file-sync-info">
-                    <span class="file-sync-path">${escapeHtml(f.path)}</span>
-                    <span class="calendar-settings-host${r?.error ? ' file-sync-error' : ''}">${escapeHtml(last)}</span>
+                    <span class="file-sync-path">${escapeHtml(f.name || f.path)}</span>
+                    <span class="calendar-settings-host${r?.error ? ' file-sync-error' : ''}">${escapeHtml(how + last)}</span>
                 </div>
                 <button class="btn-control btn-small" onclick="runFileSync('${f.id}')" ${running ? 'disabled' : ''}>Sync</button>
                 <button class="btn-control btn-small" onclick="removeFileSyncFolder('${f.id}')" ${running ? 'disabled' : ''}>Remove</button>
@@ -5174,6 +5177,33 @@ async function addFileSyncFolder() {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: folder })
     }, 'Folder added. It is synced daily, or use Sync to copy it in now.');
     if (ok) input.value = '';
+}
+
+// Checks the account and folder before adding it, so a mistake shows here, not at the next sync
+async function addFileSyncNextcloud() {
+    const val = id => document.getElementById(id).value.trim();
+    const body = {
+        server: val('file-sync-nc-server'), folder: val('file-sync-nc-folder'),
+        user: val('file-sync-nc-user'), password: val('file-sync-nc-password'),
+        deleteAfter: document.getElementById('file-sync-nc-delete').checked,
+    };
+    const btn = document.getElementById('btn-file-sync-nc-add');
+    btn.disabled = true;
+    setCalendarSettingsStatus('file-sync-nc-status', 'Checking with Nextcloud...', false);
+    try {
+        const res = await fetch('/api/file-sync/nextcloud', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+        renderFileSync(data);
+        document.getElementById('file-sync-nc-password').value = '';
+        setCalendarSettingsStatus('file-sync-nc-status', 'Nextcloud folder added. It is checked every hour, or use Sync to copy it in now.', false);
+    } catch (err) {
+        setCalendarSettingsStatus('file-sync-nc-status', err.message, true);
+    } finally {
+        btn.disabled = false;
+    }
 }
 
 function removeFileSyncFolder(id) {

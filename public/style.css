@@ -4496,6 +4496,18 @@ p.subtitle {
     min-width: 0;
 }
 
+.file-sync-nextcloud {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+    gap: 0.5rem;
+    margin-bottom: 0.75rem;
+}
+
+.file-sync-nextcloud input {
+    min-width: 0;
+    box-sizing: border-box;
+}
+
 .file-sync-info {
     flex: 1;
     min-width: 0;
