@@ -5357,7 +5357,9 @@ const fileSyncRoute = fn => async (req, res) => {
 };
 app.get('/api/file-sync', fileSyncRoute(() => { }));
 app.post('/api/file-sync/folders', express.json(), fileSyncRoute(req => folderSync().addFolder(req.body?.path)));
-app.post('/api/file-sync/nextcloud', express.json(), fileSyncRoute(req => folderSync().addNextcloud(req.body || {})));
+app.post('/api/file-sync/nextcloud', express.json(), fileSyncRoute(req => folderSync().setNextcloud(req.body || {})));
+app.delete('/api/file-sync/nextcloud', fileSyncRoute(() => folderSync().removeNextcloud()));
+app.post('/api/file-sync/nextcloud/folders', express.json(), fileSyncRoute(req => folderSync().addNextcloudFolder(req.body || {})));
 app.delete('/api/file-sync/folders/:id', fileSyncRoute(req => folderSync().removeFolder(req.params.id)));
 app.post('/api/file-sync/run', express.json(), fileSyncRoute(req => folderSync().run(req.body?.id || null)));
 app.post('/api/file-sync/cancel', fileSyncRoute(() => folderSync().cancel()));

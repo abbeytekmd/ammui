@@ -5122,7 +5122,7 @@ function renderFileSync(data) {
             : r?.error ? `Last sync ${when(f.lastRun)}: ${r.error}`
             : `Last sync ${when(f.lastRun)}: ${r?.imported || 0} copied in${r?.failed ? `, ${r.failed} failed` : ''}`;
         const how = f.type === 'nextcloud'
-            ? `Checked every hour${f.deleteAfter ? ', removed from Nextcloud once copied in' : ''}. `
+            ? (f.deleteAfter ? 'Removed from Nextcloud once copied in. ' : '')
             : '';
         return `
             <div class="calendar-settings-row file-sync-row">
@@ -5137,6 +5137,7 @@ function renderFileSync(data) {
 
     document.getElementById('file-sync-schedule').textContent = !folders.length ? 'Add a folder to start.'
         : `${data.lastRun ? `Last synced ${when(data.lastRun)}. ` : ''}Next sync ${running ? 'after this one' : data.nextRun <= Date.now() + 15 * 60000 ? 'within a few minutes' : when(data.nextRun)}.`;
+    renderFileSyncNextcloud(data.nextcloud);
     const runBtn = document.getElementById('btn-file-sync-run');
     runBtn.disabled = running || !folders.length;
     document.getElementById('btn-file-sync-cancel').hidden = !running;
@@ -5179,31 +5180,77 @@ async function addFileSyncFolder() {
     if (ok) input.value = '';
 }
 
-// Checks the account and folder before adding it, so a mistake shows here, not at the next sync
-async function addFileSyncNextcloud() {
-    const val = id => document.getElementById(id).value.trim();
-    const body = {
-        server: val('file-sync-nc-server'), folder: val('file-sync-nc-folder'),
-        user: val('file-sync-nc-user'), password: val('file-sync-nc-password'),
-        deleteAfter: document.getElementById('file-sync-nc-delete').checked,
-    };
-    const btn = document.getElementById('btn-file-sync-nc-add');
-    btn.disabled = true;
-    setCalendarSettingsStatus('file-sync-nc-status', 'Checking with Nextcloud...', false);
+// Settings → File Sync → Nextcloud: one server, set up once, then any number of its folders.
+// The server form shows until it's set up, and again on Change.
+let fileSyncNextcloud = null;
+let fileSyncNextcloudEditing = false;
+
+function renderFileSyncNextcloud(nc) {
+    fileSyncNextcloud = nc || null;
+    const editing = !nc || fileSyncNextcloudEditing;
+    const connected = document.getElementById('file-sync-nc-connected');
+    connected.hidden = !nc;
+    if (nc) connected.textContent = `Connected to ${nc.server.replace(/^https?:\/\//, '')} as ${nc.uid}.`;
+    document.getElementById('file-sync-nc-server-form').hidden = !editing;
+    document.getElementById('btn-file-sync-nc-cancel').hidden = !nc;
+    document.getElementById('btn-file-sync-nc-save').textContent = nc ? 'Save' : 'Connect';
+    document.getElementById('file-sync-nc-server-actions').hidden = !nc || editing;
+    document.getElementById('file-sync-nc-folder-form').hidden = !nc;
+}
+
+function showFileSyncNextcloudForm(show) {
+    fileSyncNextcloudEditing = show;
+    if (show && fileSyncNextcloud) {
+        document.getElementById('file-sync-nc-server').value = fileSyncNextcloud.server;
+        document.getElementById('file-sync-nc-user').value = fileSyncNextcloud.user;
+        document.getElementById('file-sync-nc-password').value = '';
+        document.getElementById('file-sync-nc-password').placeholder = 'App password (blank keeps the saved one)';
+    }
+    renderFileSyncNextcloud(fileSyncNextcloud);
+}
+
+// Nextcloud is asked before anything is saved, so a mistake shows here, not at the next sync
+async function fileSyncNextcloudRequest(url, options, btnId, okText) {
+    const btn = btnId && document.getElementById(btnId);
+    if (btn) btn.disabled = true;
+    if (options.method !== 'DELETE') setCalendarSettingsStatus('file-sync-nc-status', 'Checking with Nextcloud...', false);
     try {
-        const res = await fetch('/api/file-sync/nextcloud', {
-            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
-        });
+        const res = await fetch(url, options);
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+        fileSyncNextcloudEditing = false;
         renderFileSync(data);
-        document.getElementById('file-sync-nc-password').value = '';
-        setCalendarSettingsStatus('file-sync-nc-status', 'Nextcloud folder added. It is checked every hour, or use Sync to copy it in now.', false);
+        setCalendarSettingsStatus('file-sync-nc-status', okText, false);
+        return true;
     } catch (err) {
         setCalendarSettingsStatus('file-sync-nc-status', err.message, true);
+        return false;
     } finally {
-        btn.disabled = false;
+        if (btn) btn.disabled = false;
     }
+}
+
+async function saveFileSyncNextcloud() {
+    const val = id => document.getElementById(id).value.trim();
+    const ok = await fileSyncNextcloudRequest('/api/file-sync/nextcloud', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ server: val('file-sync-nc-server'), user: val('file-sync-nc-user'), password: val('file-sync-nc-password') }),
+    }, 'btn-file-sync-nc-save', 'Connected. Now add the folders to copy in.');
+    if (ok) document.getElementById('file-sync-nc-password').value = '';
+}
+
+function removeFileSyncNextcloud() {
+    if (!confirm('Disconnect Nextcloud? Its folders come off the list too. What has already been copied in stays in the library.')) return;
+    fileSyncNextcloudRequest('/api/file-sync/nextcloud', { method: 'DELETE' }, null, 'Nextcloud disconnected.');
+}
+
+async function addFileSyncNextcloudFolder() {
+    const input = document.getElementById('file-sync-nc-folder');
+    const ok = await fileSyncNextcloudRequest('/api/file-sync/nextcloud/folders', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ folder: input.value.trim(), deleteAfter: document.getElementById('file-sync-nc-delete').checked }),
+    }, 'btn-file-sync-nc-add', 'Folder added. It is synced daily, or use Sync to copy it in now.');
+    if (ok) input.value = '';
 }
 
 function removeFileSyncFolder(id) {

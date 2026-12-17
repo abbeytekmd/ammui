@@ -1708,8 +1708,8 @@
                 <div id="settings-filesync" class="settings-panel">
                     <div class="manage-section">
                         <h3>File Sync</h3>
-                        <p class="settings-hint">Folders on this server (or a network share it can reach) that are checked
-                            once a day for photos, videos and music, and Nextcloud folders, checked every hour. Anything
+                        <p class="settings-hint">Folders on this server (or a network share it can reach) and Nextcloud folders,
+                            checked once a day for photos, videos and music. Anything
                             not already in the local library is copied in: photos and videos filed by their date, music
                             by artist and album. What each file is comes from its type. The originals are left where
                             they are.</p>
@@ -1727,29 +1727,46 @@
                     <div class="manage-section" style="margin-top: 1.5rem;">
                         <h3>Nextcloud</h3>
                         <p class="settings-hint">Photos from a phone: turn on Auto Upload in the Nextcloud app (with Live
-                            Photos, so their videos come too), then add the folder it uploads to here. Use an app password
-                            from Nextcloud's Settings → Security → Devices &amp; sessions, not your own password.</p>
-                        <div class="file-sync-nextcloud">
-                            <input type="text" id="file-sync-nc-server" class="alarms-input" spellcheck="false" autocomplete="off"
-                                placeholder="Server, e.g. cloud.example.com" aria-label="Nextcloud server">
-                            <input type="text" id="file-sync-nc-folder" class="alarms-input" spellcheck="false" autocomplete="off"
-                                placeholder="Folder, e.g. Photos" aria-label="Folder in Nextcloud" value="Photos">
-                            <input type="text" id="file-sync-nc-user" class="alarms-input" spellcheck="false" autocomplete="off"
-                                placeholder="Username" aria-label="Nextcloud username">
-                            <input type="password" id="file-sync-nc-password" class="alarms-input" autocomplete="new-password"
-                                placeholder="App password" aria-label="Nextcloud app password"
-                                onkeydown="if(event.key==='Enter') addFileSyncNextcloud()">
+                            Photos, so their videos come too), then add the folder it uploads to here. Each folder is
+                            gone through with all its subfolders, once a day. Use an app password from Nextcloud's
+                            Settings → Security → Devices &amp; sessions, not your own password.</p>
+                        <p id="file-sync-nc-connected" class="settings-hint" hidden></p>
+                        <div id="file-sync-nc-server-form">
+                            <div class="file-sync-nextcloud">
+                                <input type="text" id="file-sync-nc-server" class="alarms-input" spellcheck="false" autocomplete="off"
+                                    placeholder="Server, e.g. cloud.example.com" aria-label="Nextcloud server">
+                                <input type="text" id="file-sync-nc-user" class="alarms-input" spellcheck="false" autocomplete="off"
+                                    placeholder="Username" aria-label="Nextcloud username">
+                                <input type="password" id="file-sync-nc-password" class="alarms-input" autocomplete="new-password"
+                                    placeholder="App password" aria-label="Nextcloud app password"
+                                    onkeydown="if(event.key==='Enter') saveFileSyncNextcloud()">
+                            </div>
+                            <div style="display:flex; gap:0.5rem;">
+                                <button type="button" id="btn-file-sync-nc-save" class="btn-control btn-small primary"
+                                    onclick="saveFileSyncNextcloud()">Connect</button>
+                                <button type="button" id="btn-file-sync-nc-cancel" class="btn-control btn-small" hidden
+                                    onclick="showFileSyncNextcloudForm(false)">Cancel</button>
+                            </div>
                         </div>
-                        <label class="settings-check">
-                            <input type="checkbox" id="file-sync-nc-delete">
-                            <span>Remove from Nextcloud once copied in
-                                <span class="settings-hint">Keeps Nextcloud as a drop-off point, not a second copy of
-                                    every photo.</span>
-                            </span>
-                        </label>
-                        <div style="margin-top:0.75rem;">
-                            <button type="button" id="btn-file-sync-nc-add" class="btn-control btn-small primary"
-                                onclick="addFileSyncNextcloud()">Add Nextcloud folder</button>
+                        <div id="file-sync-nc-server-actions" style="display:flex; gap:0.5rem;" hidden>
+                            <button type="button" class="btn-control btn-small" onclick="showFileSyncNextcloudForm(true)">Change</button>
+                            <button type="button" class="btn-control btn-small" onclick="removeFileSyncNextcloud()">Disconnect</button>
+                        </div>
+                        <div id="file-sync-nc-folder-form" style="margin-top:1rem;" hidden>
+                            <div class="file-sync-add">
+                                <input type="text" id="file-sync-nc-folder" class="alarms-input" spellcheck="false" autocomplete="off"
+                                    placeholder="Folder in Nextcloud, e.g. Photos" aria-label="Folder in Nextcloud"
+                                    onkeydown="if(event.key==='Enter') addFileSyncNextcloudFolder()">
+                                <button type="button" id="btn-file-sync-nc-add" class="btn-control btn-small primary"
+                                    onclick="addFileSyncNextcloudFolder()">Add</button>
+                            </div>
+                            <label class="settings-check">
+                                <input type="checkbox" id="file-sync-nc-delete">
+                                <span>Remove from Nextcloud once copied in
+                                    <span class="settings-hint">Keeps the folder as a drop-off point, not a second copy of
+                                        every photo.</span>
+                                </span>
+                            </label>
                         </div>
                         <div id="file-sync-nc-status" class="calendar-status"></div>
                     </div>
