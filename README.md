@@ -499,7 +499,7 @@ The **Energy** tab shows your electricity and gas use from your smart meter, wit
 
 Costs are shown alongside where the Bright account has them. It's read through the free **Bright** app (by Hildebrand), so you need a Bright account linked to your meter first.
 
-To set it up, press **Bright Login** on the Energy tab (or open **Devices** from the menu and go to the **Controls** tab), enter the email and password of your Bright account under **Smart Meter (Bright)** and connect. Readings come from your meter via Bright's servers and are usually an hour or two behind; the tab re-reads them every 5 minutes while it's open.
+To set it up, open Settings and go to the **Controls** tab, enter the email and password of your Bright account under **Smart Meter (Bright)** and connect. The Energy tab is hidden until a login has been entered (as are Petrol and Health until theirs are, in Settings → Integrations). Readings come from your meter via Bright's servers and are usually an hour or two behind; the tab re-reads them every 5 minutes while it's open.
 
 ### Your tariff
 

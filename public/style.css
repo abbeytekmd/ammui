@@ -1803,6 +1803,11 @@ p.subtitle {
     transition: color 0.15s, background 0.15s, border-color 0.15s;
 }
 
+/* Tabs whose login hasn't been set up */
+.library-mode-tabs .lib-tab[hidden] {
+    display: none;
+}
+
 /* Each tab's icon has its own colour; the label keeps the muted / active colour */
 .library-mode-tabs .lib-tab svg {
     flex-shrink: 0;

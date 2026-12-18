@@ -3911,7 +3911,7 @@ async function importKeysFromDevice() {
             ? `Copied ${data.imported.map(k => labels[k]).join(', ')} from ${data.source}`
             : `${data.source} has no keys set`, data.imported.length ? 'success' : 'info', 3000);
         if (data.s3Verified === false) showToast(`The S3 details from ${data.source} were copied but the connection test failed here`, 'error');
-        await Promise.all([loadDiscogsToken(), loadAcoustidKey(), loadYoutubeKey(), loadUsdaKey(), loadFuelFinderAccount(), loadGoogleHealthClient(), loadEmailSettings(), fetchS3Settings()]);
+        await Promise.all([loadDiscogsToken(), loadAcoustidKey(), loadYoutubeKey(), loadUsdaKey(), loadFuelFinderAccount(), loadGoogleHealthClient(), loadEmailSettings(), fetchS3Settings(), loadConfiguredTabs()]);
     } catch (err) {
         showToast(err.message, 'error');
     } finally {
@@ -4720,7 +4720,7 @@ function closeSettings() {
     if (appView !== 'settings') return;
     // Back to where Settings was opened from, through its tab so it reloads and restarts its timers
     const back = settingsReturnView && document.querySelector(`#library-mode-tabs .lib-tab[data-mode="${settingsReturnView}"]`);
-    if (back) back.click();
+    if (back && !back.hidden) back.click();
     else if (typeof showMedia === 'function') showMedia();
     else setAppView(null);
 }
@@ -6318,6 +6318,23 @@ function updateBrowserModeTabs() {
     }
     updateTabOverflow();
 }
+
+// Energy, Petrol and Health show nothing without a login, so their tabs (hidden in the page to begin
+// with) only appear once it's been entered in Settings. If the server can't say, they're all shown.
+async function loadConfiguredTabs() {
+    let configured = null;
+    try {
+        const res = await fetch('/api/tabs/configured');
+        if (res.ok) configured = await res.json();
+    } catch (err) {
+        console.warn('Failed to check which tabs are set up:', err);
+    }
+    for (const mode of ['energy', 'petrol', 'health']) {
+        document.querySelector(`#library-mode-tabs .lib-tab[data-mode="${mode}"]`).hidden = configured?.[mode] === false;
+    }
+    updateTabOverflow();
+}
+loadConfiguredTabs();
 
 // Fades the ends of the tab bar that have more tabs scrolled off them
 function updateTabOverflow() {
@@ -15963,6 +15980,7 @@ async function saveGlowAccount(btn) {
         status.textContent = `Failed: ${err.message}`;
     } finally {
         btn.disabled = false;
+        loadConfiguredTabs(); // the login is kept even if connecting failed
     }
 }
 
@@ -16000,6 +16018,7 @@ async function saveFuelFinderAccount(btn) {
         status.textContent = `Failed: ${err.message}`;
     } finally {
         btn.disabled = false;
+        loadConfiguredTabs(); // the login is kept even if connecting failed
     }
 }
 
@@ -17137,6 +17156,7 @@ async function saveGoogleHealthClient(btn) {
         status.textContent = `Failed: ${err.message}`;
     } finally {
         btn.disabled = false;
+        loadConfiguredTabs();
     }
 }
 

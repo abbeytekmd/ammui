@@ -7695,6 +7695,15 @@ app.post('/api/smart-home/account', (req, res) => {
     res.json(smartHome.setAccount(req.body || {}));
 });
 
+// Which of the tabs that are no use without a login have one; the page hides the rest
+app.get('/api/tabs/configured', (req, res) => {
+    res.json({
+        energy: energy.isConfigured(),
+        petrol: fuelPrices.isConfigured(),
+        health: googleHealth.isConfigured(),
+    });
+});
+
 // Smart meter readings from the Bright app's API (see lib/smart-home/glow.js)
 app.get('/api/energy', async (req, res) => {
     try {
