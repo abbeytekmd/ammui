@@ -3025,7 +3025,22 @@ function playYoutubeVideoFromBrowser(index) {
 
 function playYoutubeCandidate(videoId, embeddable, title) {
     if (ytDlpAvailable) {
-        openVideoModal(`/api/youtube/stream/${encodeURIComponent(videoId)}`, title);
+        const streamUrl = `/api/youtube/stream/${encodeURIComponent(videoId)}`;
+        openVideoModal(streamUrl, title);
+        // When yt-dlp can't fetch the video (usually because it's out of date) the stream arrives
+        // empty and the player would just sit there blank, so use YouTube's own player instead.
+        // The src check ignores errors from closing the box or from a later video.
+        const video = document.getElementById('video-player');
+        if (video) video.onerror = () => {
+            if (video.getAttribute('src') !== streamUrl || video.currentTime > 0) return;
+            console.warn(`[YOUTUBE] yt-dlp stream failed for ${videoId} - is yt-dlp up to date on the server?`);
+            if (embeddable) {
+                openYoutubeModal(videoId, title);
+            } else {
+                closeVideoModal();
+                showToast("This video couldn't be played. yt-dlp on the server may need updating.", 'error', 6000);
+            }
+        };
         return;
     }
 
