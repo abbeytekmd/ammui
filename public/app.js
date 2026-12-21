@@ -762,6 +762,7 @@ async function playFolder(objectId, title, pathStr = '') {
         return;
     }
 
+    releaseVideoToBrowserPlayer();
     showToast(`Playing folder: ${title}...`, 'info', 3000);
     try {
         const response = await fetch(`/api/playlist/${encodeURIComponent(selectedRendererUdn)}/play-folder`, {
@@ -1693,6 +1694,8 @@ async function transportAction(action) {
     if (!selectedRendererUdn) return;
     if (isRendererOffline) return; // Silently ignore when offline
 
+    if (action === 'play') releaseVideoToBrowserPlayer();
+
     // Optimistic UI Update
     lastTransportActionTime = Date.now();
     const oldState = currentTransportState;
@@ -1772,6 +1775,8 @@ async function playPlaylistItem(id, forceRestart = false, skipLock = false) {
         if (window._isProcessingPlayAction) return;
         window._isProcessingPlayAction = true;
     }
+
+    releaseVideoToBrowserPlayer();
 
     // Optimistic UI Update
     lastTransportActionTime = Date.now();
@@ -3231,6 +3236,7 @@ function openYoutubeModal(videoId, title = 'Video Player') {
         ytLink.style.display = '';
     }
 
+    claimVideoForStandalone();
     // Stop whatever's currently playing so the video's audio doesn't compete with it.
     if (video) { video.pause(); video.src = ''; }
     if (selectedRendererUdn && currentTransportState === 'Playing') transportAction('pause');
@@ -3452,7 +3458,7 @@ function updateStatus(status) {
 }
 
 function syncLocalPlayback(status) {
-    if (selectedRendererUdn !== BROWSER_PLAYER_UDN) {
+    if (selectedRendererUdn !== BROWSER_PLAYER_UDN || standaloneVideoOpen) {
         return;
     }
 
@@ -3475,8 +3481,8 @@ function syncLocalPlayback(status) {
     const isVideo = (currentTrack.protocolInfo && currentTrack.protocolInfo.includes('video/')) ||
         (currentTrack.class && currentTrack.class.includes('videoItem'));
 
-    // Check if we need to load or change track
-    if (video.getAttribute('data-track-id') != status.trackId) {
+    // Check if we need to load or change track (a stopped one isn't loaded until it's played)
+    if (status.transportState !== 'Stopped' && video.getAttribute('data-track-id') != status.trackId) {
         console.log(`[LOCAL PLAYER] Loading: ${currentTrack.title}`);
         // If the URI has a loopback host (server couldn't detect its LAN IP), rewrite it
         // to the current page's host so the browser can always reach it.
@@ -3491,6 +3497,7 @@ function syncLocalPlayback(status) {
             return currentTrack.uri;
         })();
         video.src = mediaUrl(isVideo ? browserPlayableVideoUrl(resolvedUri) : resolvedUri);
+        if (status.relTime > 0) video.currentTime = status.relTime; // resume where it was left
         video.setAttribute('data-track-id', status.trackId);
         video.setAttribute('data-is-local-player', 'true');
         // The Browser player's own volume (the main slider), not the one for videos opened on their own
@@ -3538,7 +3545,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const video = document.getElementById('video-player');
     if (video) {
         video.addEventListener('timeupdate', () => {
-            if (selectedRendererUdn === BROWSER_PLAYER_UDN && currentTransportState === 'Playing') {
+            if (selectedRendererUdn === BROWSER_PLAYER_UDN && currentTransportState === 'Playing' && !standaloneVideoOpen) {
                 const now = Date.now();
                 if (!window._lastLocalTimeUpdate || now - window._lastLocalTimeUpdate > 2000) {
                     window._lastLocalTimeUpdate = now;
@@ -3549,7 +3556,7 @@ document.addEventListener('DOMContentLoaded', () => {
         });
 
         video.addEventListener('ended', () => {
-            if (selectedRendererUdn === BROWSER_PLAYER_UDN) {
+            if (selectedRendererUdn === BROWSER_PLAYER_UDN && !standaloneVideoOpen) {
                 // There's no server-side "next" — play the following item ourselves, or stop at the end
                 // of the playlist so the server doesn't stay "Playing" (a refresh would replay it).
                 const index = currentPlaylistItems.findIndex(item => item.id == currentTrackId);
@@ -4006,6 +4013,25 @@ function browserPlayableVideoUrl(uri) {
     return uri && uri.includes('/local-files/') ? `/api/video/playable?uri=${encodeURIComponent(uri)}` : uri;
 }
 
+// The video box and the Browser player share one <video> element. While a video opened on its own
+// (YouTube, or a file played here) has it, the Browser player's status poll must leave it alone:
+// otherwise the poll loads the playlist's track over the video, or stops it and hides the box.
+let standaloneVideoOpen = false;
+
+function claimVideoForStandalone() {
+    standaloneVideoOpen = true;
+    const video = document.getElementById('video-player');
+    if (video) {
+        video.removeAttribute('data-track-id');
+        video.removeAttribute('data-is-local-player');
+    }
+}
+
+// Something is about to play on the Browser player, so give it the <video> element back.
+function releaseVideoToBrowserPlayer() {
+    if (standaloneVideoOpen && selectedRendererUdn === BROWSER_PLAYER_UDN) closeVideoModal();
+}
+
 function openVideoModal(url, title = 'Video Player') {
     if (!url) return;
     url = browserPlayableVideoUrl(url);
@@ -4017,6 +4043,9 @@ function openVideoModal(url, title = 'Video Player') {
 
     if (modal && video) {
         console.log(`[VIDEO] Playing locally: ${url}`);
+        claimVideoForStandalone();
+        // This replaces whatever the Browser player was playing, so pause it on the server too
+        if (selectedRendererUdn === BROWSER_PLAYER_UDN && currentTransportState === 'Playing') transportAction('pause');
         if (titleEl) titleEl.textContent = title;
         if (ytLink) ytLink.style.display = 'none';
 
@@ -4161,9 +4190,12 @@ function closeVideoModal(userClosed) {
     const iframe = document.getElementById('youtube-player');
     const ytLink = document.getElementById('video-modal-yt-link');
     const volumeGroup = document.getElementById('video-modal-volume');
+    standaloneVideoOpen = false;
     if (modal) {
         modal.style.display = 'none';
         if (video) {
+            // These belong to the video being closed, not to whatever the element plays next
+            video.onended = video.onloadeddata = video.onerror = null;
             video.pause();
             video.src = "";
             video.style.display = '';
@@ -10766,7 +10798,7 @@ async function fetchVolume() {
 // this page's <video> element, so it has to be applied here too (0-100).
 let lastVolumeChangeAt = 0;
 function applyBrowserPlayerVolume(value) {
-    if (selectedRendererUdn !== BROWSER_PLAYER_UDN) return;
+    if (selectedRendererUdn !== BROWSER_PLAYER_UDN || standaloneVideoOpen) return;
     const video = document.getElementById('video-player');
     const v = Number(value);
     if (!video || !Number.isFinite(v)) return;
