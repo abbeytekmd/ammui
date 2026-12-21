@@ -2606,7 +2606,7 @@ function renderBrowser(items) {
         const tagsHtml = showGridTags && !isContainer ? browserTagsHtml(item.tags) : '';
 
         return `
-            <div ${letterIdAttr} class="playlist-item browser-item ${isContainer ? 'folder' : 'file'}${isImage && currentBrowserMode === 'photo' && selectedPhotos.has(item.uri) ? ' photo-selected' : ''}${tagsHtml ? ' has-tags' : ''}" data-item-index="${index}"
+            <div ${letterIdAttr} class="playlist-item browser-item ${isContainer ? 'folder' : 'file'}${thumbUrl ? ' thumb-row' : ''}${isImage && currentBrowserMode === 'photo' && selectedPhotos.has(item.uri) ? ' photo-selected' : ''}${tagsHtml ? ' has-tags' : ''}" data-item-index="${index}"
                  onclick="${isContainer ?
                 `enterFolder('${escJs(item.id)}', '${escJs(item.title)}')` :
                 isImage ?

@@ -15453,6 +15453,27 @@ button.health-leader {
     padding-top: 0.15rem;
     padding-bottom: 0.15rem;
     gap: 0.75rem;
+    /* The list is a flex column, which would otherwise squash off-screen rows to nothing: the list
+       then grows as it scrolls and the scrollbar slides away from the mouse. */
+    flex-shrink: 0;
+    /* The same height on and off screen (contain-intrinsic-size leaves out the padding and border),
+       so the list's length never changes while scrolling. */
+    min-height: calc(30px + 0.3rem + 1px);
+    contain-intrinsic-size: 0 30px;
+}
+
+/* Finger-sized buttons make these rows taller */
+@media (hover: none), (any-pointer: coarse) {
+    .playlist-items:not(.grid-view) .browser-item {
+        min-height: calc(40px + 0.3rem + 1px);
+        contain-intrinsic-size: 0 40px;
+    }
+}
+
+/* Set for good when the row is drawn, so a row whose artwork turns out to be missing stays this
+   height rather than shrinking mid-scroll. */
+.playlist-items:not(.grid-view) .browser-item.thumb-row {
+    min-height: calc(44px + 0.3rem + 1px);
     contain-intrinsic-size: 0 44px;
 }
 
