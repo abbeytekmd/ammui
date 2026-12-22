@@ -349,7 +349,9 @@ function renderLinkword() {
     }
     document.getElementById('linkword-trace').textContent = linkword.trace.map(i => p.grid[i]).join('').toUpperCase();
 
-    // The words found, longest first, with how many of each length there are
+    // The words found, longest first, with how many of each length there are. Once they're all found
+    // only the counts stay, so whoever plays next on this screen doesn't see the answers
+    const hideWords = linkwordDone();
     const byLength = new Map();
     for (const w of p.words.keys()) byLength.set(w.length, (byLength.get(w.length) || 0) + 1);
     document.getElementById('linkword-found').innerHTML = `
@@ -360,12 +362,12 @@ function renderLinkword() {
             const star = len === p.longest ? '<span class="linkword-star" title="The longest">★</span>' : '';
             return `<div class="linkword-group">
                 <div class="linkword-group-label">${star}${len} letters <span>${words.length}/${byLength.get(len)}</span></div>
-                <div class="linkword-words">${words.map(w => `<span class="linkword-word${len === p.longest ? ' star' : ''}">${w}</span>`).join('')}</div>
+                ${hideWords ? '' : `<div class="linkword-words">${words.map(w => `<span class="linkword-word${len === p.longest ? ' star' : ''}">${w}</span>`).join('')}</div>`}
             </div>`;
         }).join('')}
         ${linkword.bonus.length ? `<div class="linkword-group">
             <div class="linkword-group-label">Bonus <span>${linkword.bonus.length}</span></div>
-            <div class="linkword-words">${[...linkword.bonus].sort().map(w => `<span class="linkword-word bonus">${w}</span>`).join('')}</div>
+            ${hideWords ? '' : `<div class="linkword-words">${[...linkword.bonus].sort().map(w => `<span class="linkword-word bonus">${w}</span>`).join('')}</div>`}
         </div>` : ''}`;
 
     const s = linkword.stats;
