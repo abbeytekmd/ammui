@@ -11835,6 +11835,199 @@ input:checked+.slider:before {
 .word-key.present { background: var(--word-present); }
 .word-key.absent { background: var(--word-absent); color: var(--text-muted); }
 
+/* ─── Games tab: the game switch, and each game's pane ─────────────────── */
+.game-switch {
+    display: flex;
+    gap: 0.5rem;
+    justify-content: center;
+}
+
+.game-pane {
+    flex: 1;
+    min-height: 0;
+    align-self: stretch;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.75rem;
+}
+
+.game-pane[hidden] {
+    display: none;
+}
+
+/* ─── Linkword ──────────────────────────────────────────────────────── */
+.games-view.no-player .linkword-board,
+.games-view.no-player .linkword-found {
+    opacity: 0.35;
+    pointer-events: none;
+}
+
+.linkword-trace {
+    min-height: 1.6em;
+    font-size: 1.5rem;
+    font-weight: 800;
+    letter-spacing: 0.12em;
+    text-align: center;
+}
+
+/* Takes the height the rest leaves, and the board grows or shrinks to fit it */
+.linkword-board-area {
+    flex: 1;
+    min-height: 14rem;
+    align-self: stretch;
+    container-type: size;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.linkword-board {
+    width: min(100cqw, calc(100cqh * var(--linkword-ratio-n, 1)), 36rem);
+    aspect-ratio: var(--linkword-ratio, 1);
+    touch-action: none;
+    cursor: pointer;
+}
+
+.linkword-link {
+    stroke: rgba(148, 163, 184, 0.55);
+    stroke-width: 9;
+    stroke-linecap: round;
+    transition: opacity 0.6s, stroke 0.15s;
+}
+
+.linkword-link.on {
+    stroke: var(--primary);
+    stroke-width: 13;
+}
+
+.linkword-link.gone {
+    opacity: 0;
+}
+
+.linkword-cell circle {
+    fill: #1e293b;
+    stroke: #64748b;
+    stroke-width: 3;
+    transition: fill 0.15s, opacity 0.6s;
+}
+
+.linkword-cell text {
+    fill: var(--text);
+    font-size: 38px;
+    font-weight: 800;
+    text-anchor: middle;
+    pointer-events: none;
+    transition: opacity 0.6s;
+}
+
+.linkword-cell.on circle {
+    fill: var(--primary);
+    stroke: var(--primary);
+}
+
+.linkword-cell.gone circle,
+.linkword-cell.gone text {
+    opacity: 0.2;
+}
+
+.linkword-cell.hit circle {
+    animation: linkword-hit 0.7s;
+}
+
+@keyframes linkword-hit {
+    0%, 60% { fill: var(--word-correct); stroke: var(--word-correct); }
+}
+
+.linkword-cell.miss {
+    animation: linkword-miss 0.4s;
+}
+
+@keyframes linkword-miss {
+    20%, 60% { transform: translateX(-6px); }
+    40%, 80% { transform: translateX(6px); }
+}
+
+.linkword-found {
+    width: min(100%, 46rem);
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    padding-bottom: calc(0.75rem + env(safe-area-inset-bottom));
+}
+
+.linkword-count {
+    text-align: center;
+    font-weight: 700;
+    color: var(--text-muted);
+}
+
+.linkword-group {
+    display: flex;
+    align-items: baseline;
+    gap: 0.6rem;
+}
+
+.linkword-group-label {
+    flex: none;
+    width: 7.5rem;
+    font-size: 0.85rem;
+    font-weight: 700;
+    color: var(--text-muted);
+}
+
+.linkword-group-label span {
+    font-weight: 600;
+}
+
+.linkword-star,
+.linkword-word.star::before {
+    color: #facc15;
+}
+
+.linkword-star {
+    margin-right: 0.25rem;
+}
+
+.linkword-words {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+}
+
+.linkword-word {
+    padding: 0.15rem 0.55rem;
+    border-radius: 999px;
+    background: var(--card-bg);
+    border: 1px solid var(--card-border);
+    font-weight: 700;
+    text-transform: uppercase;
+    font-size: 0.85rem;
+}
+
+.linkword-word.star::before {
+    content: '★ ';
+}
+
+.linkword-word.bonus {
+    border-style: dashed;
+    color: var(--text-muted);
+}
+
+.linkword-result-bar {
+    width: 3.5rem;
+    height: 0.4rem;
+    border-radius: 999px;
+    background: var(--word-absent);
+    overflow: hidden;
+}
+
+.linkword-result-bar i {
+    display: block;
+    height: 100%;
+    background: var(--word-correct);
+}
+
 /* Bigger slideshow and logo menu buttons in the top bar, easier to tap (phones keep the smaller size) */
 @media (min-width: 601px) {
     .header-logo {

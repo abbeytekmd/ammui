@@ -62,6 +62,7 @@ import {
     getCachedShoppingProduct, setCachedShoppingProduct, getShoppingProductPick, setShoppingProductPick, deleteShoppingProductPick,
     listGamePlayers, getGamePlayer, findGamePlayerByName, addGamePlayer, deleteGamePlayer, getWordGame, saveWordGame, getWordGameStats,
     listWordGamesSince, savePeerGameSnapshot, listPeerGameSnapshots,
+    getLinkwordGame, saveLinkwordGame, listLinkwordGamesSince, getLinkwordStats,
     RESTORE_GROUPS, snapshotDatabase, restoreFromSnapshot,
     listPasswords, getPassword, savePassword, deletePassword,
     listInventoryCategories, getInventoryCategory, saveInventoryCategory, deleteInventoryCategory,
@@ -3432,6 +3433,7 @@ const localGameSnapshot = () => ({
     server: { id: gameServerId, name: settings.deviceName || 'AMMUI' },
     players: listGamePlayers(),
     games: listWordGamesSince(localGameDay() - SNAPSHOT_DAYS), // a day extra for a server a timezone behind
+    linkwords: listLinkwordGamesSince(localGameDay() - SNAPSHOT_DAYS),
 });
 // Players from linked servers: only those still linked, at either end (a link removed takes its
 // players with it). Declared as functions: peerLinks is made further down.
@@ -4812,6 +4814,69 @@ app.put('/api/games/players/:id/game', express.json(), (req, res) => {
     saveWordGame(req.params.id, day, guesses, status);
     gameSync.pushSoon();
     res.json({ guesses, status, stats: getWordGameStats(req.params.id, day) });
+});
+
+// --- Games tab → Linkword: the words each player has found in the day's puzzle. The puzzle is made
+// the same way on every device (public/linkword.js), so only the words found are kept here. ---
+const LINKWORD_WORD = /^[a-z]{4,16}$/;
+const LINKWORD_MAX = 200;
+const LINKWORD_PUZZLE = /^[a-z0-9]{1,32}$/;
+// What a player has found in this puzzle, { found, bonus }: none if what's kept was found in a different
+// one for that day (from before the browser's puzzles changed), so they start this one afresh
+const linkwordFound = (id, day, puzzle) => {
+    const g = getLinkwordGame(id, day);
+    return g && g.puzzle === puzzle ? { found: g.found, bonus: g.bonus } : { found: [], bonus: [] };
+};
+const linkwordWords = (list, max) => Array.isArray(list) && list.length <= max && new Set(list).size === list.length
+    && list.every(w => typeof w === 'string' && LINKWORD_WORD.test(w));
+const linkwordPrefix = (kept, list) => list.length >= kept.length && kept.every((w, i) => list[i] === w);
+
+// Everyone's progress on a day, as counts so nobody sees the words: this server's players (playable
+// here) then those on linked servers. { players: [{ id, name, server, found, bonus, total, star, done, started }] }
+app.get('/api/games/linkword/today', (req, res) => {
+    const day = gameDay(req.query.day);
+    if (day === null) return res.status(400).json({ error: 'day is required' });
+    gameSync.syncIfStale();
+    const local = listGamePlayers().map(p => {
+        const g = getLinkwordGame(p.id, day);
+        return { id: p.id, name: p.name, server: null, found: g?.found.length || 0, bonus: g?.bonus.length || 0, total: g?.total || 0,
+            star: !!g?.star, done: !!g?.done, started: !!g };
+    });
+    const linked = linkedGameSnapshots().flatMap(s => s.players.map(p => {
+        const g = (s.linkwords || []).find(x => x.player === p.id && x.day === day);
+        return { id: `${s.server.id}/${p.id}`, name: p.name, server: s.server.name, found: g?.found || 0, bonus: g?.bonus || 0, total: g?.total || 0,
+            star: !!g?.star, done: !!g?.done, started: !!g };
+    }));
+    res.json({ players: [...local, ...linked] });
+});
+
+app.get('/api/games/players/:id/linkword', (req, res) => {
+    const day = gameDay(req.query.day);
+    if (day === null) return res.status(400).json({ error: 'day is required' });
+    const puzzle = String(req.query.puzzle ?? '');
+    if (!LINKWORD_PUZZLE.test(puzzle)) return res.status(400).json({ error: 'puzzle is required' });
+    if (!getGamePlayer(req.params.id)) return res.status(404).json({ error: 'Player not found' });
+    res.json({ ...linkwordFound(req.params.id, day, puzzle), stats: getLinkwordStats(req.params.id, day) });
+});
+
+// Words found (and bonus words) only ever get added to: the ones already kept must come first, in the same order.
+// Played on another device meanwhile, it's a 409 with what's kept, so the client can carry on from that.
+app.put('/api/games/players/:id/linkword', express.json(), (req, res) => {
+    const day = gameDay(req.body.day);
+    const { found, total, puzzle } = req.body;
+    const bonus = req.body.bonus ?? [];
+    if (day === null) return res.status(400).json({ error: 'day is required' });
+    if (typeof puzzle !== 'string' || !LINKWORD_PUZZLE.test(puzzle)) return res.status(400).json({ error: 'puzzle is required' });
+    if (!Number.isInteger(total) || total < 1 || total > LINKWORD_MAX) return res.status(400).json({ error: 'Invalid total' });
+    if (!linkwordWords(found, total) || !linkwordWords(bonus, LINKWORD_MAX)) return res.status(400).json({ error: 'Invalid words' });
+    if (!getGamePlayer(req.params.id)) return res.status(404).json({ error: 'Player not found' });
+    const kept = linkwordFound(req.params.id, day, puzzle);
+    if (!linkwordPrefix(kept.found, found) || !linkwordPrefix(kept.bonus, bonus)) {
+        return res.status(409).json({ error: 'Already played on another device', ...kept, stats: getLinkwordStats(req.params.id, day) });
+    }
+    saveLinkwordGame(req.params.id, day, { puzzle, found, bonus, total, star: !!req.body.star, done: found.length === total });
+    gameSync.pushSoon();
+    res.json({ found, bonus, stats: getLinkwordStats(req.params.id, day) });
 });
 
 // --- Items (Meals tab): a single item with its quantity for one person, or one made of other items ---

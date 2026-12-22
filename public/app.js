@@ -14110,7 +14110,7 @@ async function loadS3RestoreFolders() {
 // What a backup can bring back, ticked by default. Library folders are named as they are here.
 const S3_MEDIA_LABELS = { music: 'Music', pictures: 'Photos', videos: 'Videos', '': 'Other files' };
 const S3_DATA_GROUPS = [
-    { id: 'meals', label: 'Calendar, meals and items', hint: 'Meals on the calendar, the meal plan, items, the shopping list, family and their word games' },
+    { id: 'meals', label: 'Calendar, meals and items', hint: 'Meals on the calendar, the meal plan, items, the shopping list, family and their games' },
     { id: 'inventory', label: 'Inventory', hint: 'Categories, items, their numbers, locations and pictures' },
     { id: 'tags', label: 'Tags and photos', hint: 'Tags, favourites, photo rotations and deleted photos' },
     { id: 'settings', label: 'Settings', hint: 'Integrations, smart home, mail, slideshow and the rest' },
@@ -17749,8 +17749,30 @@ async function loadWordList() {
     return result;
 }
 
-async function showGames() {
+// Which game the tab shows (Daily Word, or Linkword in linkword.js), kept for next time
+let gameChoice = localStorage.getItem('gameChoice') === 'linkword' ? 'linkword' : 'word';
+
+function showGames() {
     setAppView('games');
+    switchGame(gameChoice);
+}
+
+function switchGame(name) {
+    gameChoice = name;
+    try { localStorage.setItem('gameChoice', name); } catch { }
+    for (const btn of document.querySelectorAll('.game-switch [data-game]')) {
+        btn.classList.toggle('active', btn.dataset.game === name);
+        btn.setAttribute('aria-pressed', btn.dataset.game === name);
+    }
+    document.getElementById('word-game').hidden = name !== 'word';
+    document.getElementById('linkword-game').hidden = name !== 'linkword';
+    clearTimeout(wordResultsTimer);
+    if (name === 'linkword') showLinkword();
+    else showWordGame();
+    if (slideshow) slideshow.resetIdleTimer();
+}
+
+async function showWordGame() {
     const token = ++wordLoadToken;
     try {
         if (!wordList) {
@@ -17779,13 +17801,13 @@ let wordResultsTimer = null;
 
 async function loadWordResults() {
     clearTimeout(wordResultsTimer);
-    if (appView !== 'games' || !wordList) return;
+    if (appView !== 'games' || gameChoice !== 'word' || !wordList) return;
     const day = wordToday();
     try {
         const res = await fetch(`/api/games/today?day=${day}`);
         if (res.ok) renderWordResults(day, (await res.json()).players);
     } catch { /* tried again shortly */ }
-    if (appView === 'games') wordResultsTimer = setTimeout(loadWordResults, WORD_RESULTS_MS);
+    if (appView === 'games' && gameChoice === 'word') wordResultsTimer = setTimeout(loadWordResults, WORD_RESULTS_MS);
 }
 
 // The last results drawn, to redraw straight away when the player changes: { day, players }
@@ -17820,10 +17842,12 @@ function renderWordResults(day, players) {
     }).join('');
 }
 
+// Who's playing, for both games
 function selectGamePlayer(id) {
     if (wordSaving) return;
     gamePlayerId = id;
     try { localStorage.setItem('gamePlayer', id); } catch { }
+    if (gameChoice === 'linkword') return loadLinkwordGame();
     if (wordResultsLast) renderWordResults(wordResultsLast.day, wordResultsLast.players);
     loadWordGame();
 }
@@ -17872,7 +17896,8 @@ function wordScore(guess, answer) {
 
 const wordOver = () => !!wordGame && wordGame.status !== 'playing';
 // A game is on screen and not finished: the idle slideshow mustn't cover it
-const gameInProgress = () => appView === 'games' && wordGame?.status === 'playing';
+const gameInProgress = () => appView === 'games'
+    && (gameChoice === 'linkword' ? linkwordInProgress() : wordGame?.status === 'playing');
 
 // A message under the title; ms = 0 leaves it showing
 function wordMessage(text, ms = 2000) {
@@ -17965,7 +17990,7 @@ function openGamePlayerSettings() {
 // revealLast flips the tiles of the guess just made, and holds back its keyboard colours till they've turned.
 // A finished game shows only the colours, so the letters (and the word) aren't there for others to see.
 function renderWord(revealLast = false, showLetters = revealLast || !wordOver()) {
-    if (!wordList) return;
+    if (!wordList || gameChoice !== 'word') return; // drawn again when it's switched back to
     if (slideshow) slideshow.resetIdleTimer(); // re-arm once the game ends
     renderGamePlayers();
     const day = wordGame?.day ?? wordToday();
@@ -18064,7 +18089,7 @@ function renderWordKeyboard(keyStates) {
 
 // Physical keyboard, while the tab is showing and nothing else wants the keys
 document.addEventListener('keydown', e => {
-    if (appView !== 'games' || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (appView !== 'games' || gameChoice !== 'word' || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.target.matches?.('input, textarea, select, [contenteditable]')) return;
     if (typeof slideshow !== 'undefined' && slideshow?.isActive) return;
     if ([...document.querySelectorAll('[id$="-modal"]')].some(m => m.style.display === 'flex')) return;

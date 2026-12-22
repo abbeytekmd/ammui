@@ -1,6 +1,6 @@
 # Home Hub (AMMUI)
 
-A web based home hub to manage and play your music, video and photo files. Send them to Sonos, TV, etc., a flexible slideshow, some smart home capabilities, calendar display, a basic meal manager and even a little game. 
+A web based home hub to manage and play your music, video and photo files. Send them to Sonos, TV, etc., a flexible slideshow, some smart home capabilities, calendar display, a basic meal manager and even a couple of little games. 
 <table>
 <tr>
 <td><img src="images/ammui-music.png" /><br/><b>Music</b> - browse your library and play to Sonos, DLNA or AirPlay</td>
@@ -40,6 +40,7 @@ A web based home hub to manage and play your music, video and photo files. Send 
 * Calories, protein, carbs, fat and alcohol units for each item and meal per person, from items looked up once in the UK food tables, Open Food Facts or the USDA database, or typed in (see [Calories](#calories)).
 * Health tab: a tab for each family member with everything their Fitbit or Pixel Watch records: steps, distance, floors, calories, active zone minutes, time sitting, workouts, resting heart rate, heart rate variability, time in heart rate zones, sleep stages, breathing rate, blood oxygen, skin temperature, weight, body fat, BMI, cardio fitness, and logged water and food. A Family tab puts today's steps in a leaderboard and everyone's day side by side. Uses the Google Health API: make a Google Cloud OAuth client (Web application, redirect URI `https://www.google.com`) with the Google Health API's read-only activity and fitness, health metrics and measurements, sleep and nutrition scopes, add it in Settings → Integrations, then link each person's Google account from their card on the Health tab.
 * Daily word game on the Games tab: guess the five-letter word in six tries, using a UK English dictionary. Everyone gets the same word each day, and each player keeps their own stats and streaks (see [Games](#games)). Everyone's attempts today show as colour grids, including players on servers linked by the Peer Link, labelled with their server. Those players can only play on their own server, and their names can't be taken by a new family member here.
+* Linkword on the Games tab: a new grid of linked letters every day, to find all the words in by tracing along the links. Links fade as the words that use them are found. Each player's progress and streaks are kept on the server, and everyone's progress shows on the tab.
 * Sync library to an S3 storage provider (AWS, Wasabi, etc.). Use as backup by turning on S3 versioning.
 * Peer link: another AMMUI server's shared music, pictures and videos, on your network or over the internet, appear as one more media server: browse, play on any player, search, slideshow and download from it like the others. Encrypted, password protected, and off unless switched on (see [Peer Link](#peer-link)).
 
@@ -592,12 +593,27 @@ Items given calories before AMMUI kept protein, carbs, fat and alcohol get them 
 
 ## Games
 
-The **Games** tab has a daily word game: guess the five-letter word in six tries. After each guess the tiles turn green for a letter in the right place, amber for a letter that's in the word but somewhere else, and grey for a letter that isn't in it. The on-screen keyboard keeps track of the letters you've tried, or you can type on a keyboard.
+The **Games** tab has two daily games: **Daily Word** and **Linkword**. Switch between them at the top of the tab, which remembers the one played last.
+
+### Daily Word
+
+Guess the five-letter word in six tries. After each guess the tiles turn green for a letter in the right place, amber for a letter that's in the word but somewhere else, and grey for a letter that isn't in it. The on-screen keyboard keeps track of the letters you've tried, or you can type on a keyboard.
 
 * **A new word every day, the same for everyone.** The word changes at midnight, and every device picks the same one for the same day without needing to talk to the server or each other, so the family can compare how they got on.
 * **UK English.** Words come from the British English lists of [SCOWL](http://wordlist.aspell.net/) (the word lists behind many spell checkers), so British spellings such as *odour* and *kerb* are accepted and American ones such as *color* aren't. The daily word is always a fairly common word, with plurals and past tenses such as *cakes* and *baked* left out. Guesses can be any word from a much larger list. The lists are downloaded the first time the tab is opened (about 1.3 MB) and kept by the browser after that.
 * **Players.** Add the people who play in **Server Settings** → **Family** (the same people meals are planned for). Pick who's playing at the top of the tab before starting; each device remembers who played on it last. Each player's game and stats (games played, win rate, current and best streak) are kept on the server, so they're the same on every device, and a day's word can only be played once per player.
 * **No spoilers.** When a game is finished the letters are cleared, leaving just the coloured tiles, so others can see how it went without seeing the word.
+
+### Linkword
+
+A grid of letters joined by links. Find the words by tracing along the links from letter to letter: drag across the letters, or tap them one after another and tap the last one again to enter the word. Words have four letters or more, and a letter can't be used twice in one word.
+
+* **Links fade as you go.** Once every word that uses a link has been found, the link fades away, and so does a letter with no links left. What's still showing is what's left to find.
+* **The longest word gets a star.** Each puzzle is built around one long word (seven letters or more), marked ★ in the list of words. The list shows how many words of each length there are and the ones found so far.
+* **A new puzzle every day, the same for everyone.** Like Daily Word, every device makes the same puzzle for the same day. The puzzle's words are the commonest ones from the same UK English lists that can be traced, between 12 and 30 of them. Plurals and past tenses of another word (*roles*, *stories*, *shined*, *rested*) are left out, so a puzzle isn't padded with near repeats.
+* **Bonus words.** Any other real word you trace (from the same larger list Daily Word accepts guesses from) is a bonus word. Bonus words don't count towards finishing, but they're kept, listed under the puzzle's words and shown as +N in everyone's progress.
+* **Players and progress.** Pick who's playing the same way as Daily Word. The words each player has found are kept on the server, so they can carry on from another device. Their stats (days played and finished, current and best streak of finished puzzles) are kept too.
+* **No spoilers.** Everyone's progress today shows as a count and a bar, with a star once they've found the longest word, including players on servers linked by the Peer Link.
 
 Removing a family member also deletes their games and stats, and takes them off planned meals.
 
@@ -712,7 +728,7 @@ Art is looked up in this order: a `folder.jpg`, `cover.jpg`, `folder.png`, `cove
    * **Delete files from the bucket that are no longer on this server**: off by default, so the bucket keeps everything ever backed up. When on, each backup also removes anything in this server's folder of the bucket that has been deleted, moved or renamed locally. If more than the set percentage (default 10%) would be removed, nothing is deleted and the log says why, which protects the backup if the library drive is missing or emptied. Turning on versioning in the bucket lets you recover anything deleted by mistake.
 3. **Restore**: lists the folders in the bucket (one per server that has backed up to it). Pick one to see what's in it, all ticked, and untick anything you don't want:
    * **Files**: each library folder (Music, Photos, Videos), with how many files and how big. Files already here with the same size are skipped, so an interrupted restore can simply be run again. A local file with a different size is replaced.
-   * **Data**: **Calendar, meals and items** (with the meal plan, shopping list, family and their word games), **Tags and photos** (tags, favourites, photo rotations, deleted photos, the people known for face tagging), **Settings**, **Play history** and **Saved lookups** (album art, lyrics and YouTube matches already found). Each one ticked replaces what's here. This server keeps its own name and S3 connection, and the device list and library index are rebuilt rather than restored. A folder backed up before data was included has no Data section.
+   * **Data**: **Calendar, meals and items** (with the meal plan, shopping list, family and their games), **Tags and photos** (tags, favourites, photo rotations, deleted photos, the people known for face tagging), **Settings**, **Play history** and **Saved lookups** (album art, lyrics and YouTube matches already found). Each one ticked replaces what's here. This server keeps its own name and S3 connection, and the device list and library index are rebuilt rather than restored. A folder backed up before data was included has no Data section.
 
    * **Carry on as that server** (off by default): this server takes the old one's name, so from then on it backs up into the same folder, carrying on from the backup it was restored from rather than starting a new one.
 

@@ -8,7 +8,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="style.css?v=118">
+    <link rel="stylesheet" href="style.css?v=120">
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 </head>
@@ -730,19 +730,41 @@
             </div>
         </section>
 
-        <!-- Games tab: a daily five-letter word game (built by app.js) -->
+        <!-- Games tab: Daily Word, a five-letter word a day (built by app.js), and Linkword, a daily grid of
+             linked letters to find words in (linkword.js) -->
         <section id="games-view" class="games-view" hidden>
-            <div class="smarthome-header">
-                <h2>Daily Word <span id="word-number" class="word-number"></span></h2>
-                <div id="word-stats" class="word-stats"></div>
+            <div class="game-switch" role="group" aria-label="Game">
+                <button type="button" class="game-player" data-game="word" onclick="switchGame('word')">Daily Word</button>
+                <button type="button" class="game-player" data-game="linkword" onclick="switchGame('linkword')">Linkword</button>
             </div>
             <div id="game-players" class="game-players"></div>
-            <!-- Everyone's attempts today, here and on linked servers: colours only, so the word isn't given away.
-                 Click one of this server's to play as them. -->
-            <div id="word-results" class="word-results" hidden></div>
-            <div id="word-message" class="word-message" role="status" aria-live="polite"></div>
-            <div class="word-board-area"><div id="word-board" class="word-board"></div></div>
-            <div id="word-keyboard" class="word-keyboard"></div>
+            <div id="word-game" class="game-pane">
+                <div class="smarthome-header">
+                    <h2>Daily Word <span id="word-number" class="word-number"></span></h2>
+                    <div id="word-stats" class="word-stats"></div>
+                </div>
+                <!-- Everyone's attempts today, here and on linked servers: colours only, so the word isn't given away.
+                     Click one of this server's to play as them. -->
+                <div id="word-results" class="word-results" hidden></div>
+                <div id="word-message" class="word-message" role="status" aria-live="polite"></div>
+                <div class="word-board-area"><div id="word-board" class="word-board"></div></div>
+                <div id="word-keyboard" class="word-keyboard"></div>
+            </div>
+            <div id="linkword-game" class="game-pane" hidden>
+                <div class="smarthome-header">
+                    <h2>Linkword <span id="linkword-number" class="word-number"></span></h2>
+                    <div id="linkword-stats" class="word-stats"></div>
+                </div>
+                <!-- Everyone's progress today, here and on linked servers: counts only. Click one of this
+                     server's to play as them. -->
+                <div id="linkword-results" class="word-results" hidden></div>
+                <div id="linkword-message" class="word-message" role="status" aria-live="polite"></div>
+                <div id="linkword-trace" class="linkword-trace" aria-live="polite"></div>
+                <div id="linkword-board-area" class="linkword-board-area">
+                    <svg id="linkword-board" class="linkword-board" aria-label="Letters joined by links"></svg>
+                </div>
+                <div id="linkword-found" class="linkword-found"></div>
+            </div>
         </section>
 
         <!-- Passwords tab: name, username, password, website and notes (built by passwords.js) -->
@@ -3441,13 +3463,14 @@
         import { splitShoppingLine, shoppingItemKey } from './shopping-items.js';
         Object.assign(window, { splitShoppingLine, shoppingItemKey });
     </script>
-    <script src="app.js?v=100"></script>
+    <script src="app.js?v=101"></script>
     <script src="peers.js?v=4"></script>
     <script src="slideshow.js?v=27"></script>
     <script src="timers.js?v=2"></script>
     <script src="faces.js?v=9"></script>
     <script src="duplicates.js?v=1"></script>
     <script src="passwords.js?v=2"></script>
+    <script src="linkword.js?v=5"></script>
     <script src="inventory.js?v=3"></script>
     <script src="sky.js?v=15"></script>
     <script src="xmas.js?v=6"></script>
