@@ -85,6 +85,7 @@ import https from 'https';
 import net from 'net';
 import crypto from 'crypto';
 import { xmlEscape } from './lib/upnp.js';
+import { writeZip } from './lib/zip-stream.js';
 import { splitShoppingLine } from './public/shopping-items.js';
 import { searchFoods, getFood, NutritionError, SOURCES as NUTRITION_SOURCES, SUPERMARKETS, findShoppingProduct, searchShoppingProducts, shoppingProductKey, shoppingItemKey } from './lib/nutrition.js';
 import { exec, execFile, execSync, spawn } from 'child_process';
@@ -5622,9 +5623,10 @@ async function downloadFileHelper(uri, title, artist, album, { livePhoto = false
 
     const downloadPath = tempPath || path.join(targetDir, filename);
 
-    if (fs.existsSync(downloadPath)) {
-        console.log(`Skipping download, file already exists: ${filename}`);
-        return { success: true, filename, skipped: true };
+    // An empty file is what an interrupted download used to leave behind: fetch it again
+    if (fs.existsSync(downloadPath) && fs.statSync(downloadPath).size > 0) {
+        console.log(`Skipping download, file already exists: ${downloadPath}`);
+        return { success: true, filename, skipped: true, existing: path.relative(localDir, downloadPath) };
     }
 
     console.log(`Downloading ${uri} to ${downloadPath}...`);
@@ -5636,12 +5638,29 @@ async function downloadFileHelper(uri, title, artist, album, { livePhoto = false
         timeout: 60000
     });
 
-    await new Promise((resolve, reject) => {
-        const writer = fs.createWriteStream(downloadPath);
-        response.data.pipe(writer);
-        writer.on('finish', resolve);
-        writer.on('error', reject);
-    });
+    // Written to a .part file and renamed when complete, so a download that breaks off
+    // doesn't leave a partial file that later counts as already downloaded
+    const partPath = `${downloadPath}.part`;
+    try {
+        await new Promise((resolve, reject) => {
+            const writer = fs.createWriteStream(partPath);
+            // The axios timeout only covers the response headers: give up on a stream that stalls
+            let stall;
+            const fail = err => { clearTimeout(stall); response.data.destroy(); writer.destroy(); reject(err); };
+            const resetStall = () => { clearTimeout(stall); stall = setTimeout(() => fail(new Error('Download stalled')), 60000); };
+            resetStall();
+            response.data.on('data', resetStall);
+            response.data.on('error', fail);
+            response.data.on('aborted', () => fail(new Error('Connection closed mid-download')));
+            writer.on('error', fail);
+            writer.on('finish', () => { clearTimeout(stall); resolve(); });
+            response.data.pipe(writer);
+        });
+        fs.renameSync(partPath, downloadPath);
+    } catch (err) {
+        try { fs.unlinkSync(partPath); } catch (e) { }
+        throw err;
+    }
 
     if (!isImage && !isVideo) {
         console.log(`Download finished: ${filename}`);
@@ -5785,12 +5804,13 @@ app.post('/api/download-folder-start', express.json(), async (req, res) => {
                     batch.done(track, result);
                     if (result.skipped) {
                         job.skippedCount++;
-                        job.log.push({ status: 'skipped', title: track.title });
+                        job.log.push({ status: 'skipped', title: track.title, error: result.existing ? `already in library (${result.existing})` : 'already in library' });
                     } else {
                         job.downloadCount++;
                         job.log.push({ status: 'done', title: track.title });
                     }
                 } catch (err) {
+                    console.error(`[DOWNLOAD] Failed to download ${track.title} (${track.uri}):`, err.message);
                     job.failCount++;
                     job.log.push({ status: 'failed', title: track.title, error: err.message });
                 }
@@ -5838,6 +5858,51 @@ app.get('/api/download-job/:id', (req, res) => {
     const job = downloadJobs.get(req.params.id);
     if (!job) return res.status(404).json({ error: 'Job not found' });
     res.json(job);
+});
+
+// "Save to this computer": a file from the local library, or a folder of it as a zip, sent to
+// the browser as a download. `id` is the item's id in the local server (its path under local/).
+const attachmentHeader = name => `attachment; filename="${name.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(name)}`;
+
+app.get('/api/local-save', (req, res) => {
+    const filePath = localLibraryPath(req.query.id);
+    if (!filePath || !fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) return res.status(404).json({ error: 'File not found' });
+    res.set('Content-Disposition', attachmentHeader(path.basename(filePath)));
+    res.sendFile(filePath, err => { if (err && !res.headersSent) res.status(500).end(); });
+});
+
+app.get('/api/local-save-zip', async (req, res) => {
+    const folderPath = localLibraryPath(req.query.id);
+    if (!folderPath || !fs.existsSync(folderPath) || !fs.statSync(folderPath).isDirectory()) return res.status(404).json({ error: 'Folder not found' });
+
+    // Every file in the folder and below, named in the zip from the folder down
+    // (e.g. "Album/01 Track.mp3"), skipping hidden files and unfinished downloads
+    const base = path.dirname(folderPath);
+    const entries = [];
+    const walk = dir => {
+        let list;
+        try { list = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { return; }
+        list.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+        for (const f of list) {
+            if (f.name.startsWith('.') || f.name.endsWith('.part')) continue;
+            const full = path.join(dir, f.name);
+            if (f.isDirectory()) walk(full);
+            else if (f.isFile()) entries.push({ path: full, name: path.relative(base, full).split(path.sep).join('/') });
+        }
+    };
+    walk(folderPath);
+    if (!entries.length) return res.status(404).json({ error: 'Nothing to save in this folder' });
+
+    res.set('Content-Type', 'application/zip');
+    res.set('Content-Disposition', attachmentHeader(`${path.basename(folderPath)}.zip`));
+    try {
+        const count = await writeZip(res, entries);
+        console.log(`[SAVE] Sent ${count} files from ${path.relative(path.join(__dirname, 'local'), folderPath)} as a zip`);
+        res.end();
+    } catch (err) {
+        console.error(`[SAVE] Zip of ${folderPath} stopped:`, err.message);
+        res.destroy();
+    }
 });
 
 app.get('/api/local-stats', async (req, res) => {

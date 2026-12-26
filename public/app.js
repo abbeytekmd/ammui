@@ -829,6 +829,18 @@ async function downloadTrack(uri, title, artist, album, albumArtist) {
     }
 }
 
+// A file or folder of the local library, downloaded by the browser to this computer (a folder
+// as a zip, which the server streams as it goes, so a big one starts straight away)
+function saveToComputer(id, isFolder) {
+    const a = document.createElement('a');
+    a.href = `/api/local-save${isFolder ? '-zip' : ''}?id=${encodeURIComponent(id)}`;
+    a.download = '';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    showToast(isFolder ? 'Zipping the folder: your browser will show the download' : 'Downloading to this computer...', 'info', 3000);
+}
+
 let _dlEventSource = null;
 let _dlLastLogLen = 0;
 
@@ -2857,14 +2869,21 @@ function renderBrowser(items) {
                                 Wikipedia
                             </button>
                             ` : ''}
-                            <button class="dropdown-item" onclick="event.stopPropagation(); ${isContainer ? `downloadFolder('${selectedServerUdn}', '${escJs(item.id)}', '${escJs(item.title)}', '${escJs(item.artist)}', '${escJs(item.album)}', '${escJs(item.albumArtist)}')` : `downloadTrack('${escJs(item.uri)}', '${escJs(item.title)}', '${escJs(item.artist)}', '${escJs(item.album)}', '${escJs(item.albumArtist)}')`}" title="Download to local media library">
+                            ${isLocalServer ? `<button class="dropdown-item" onclick="event.stopPropagation(); saveToComputer('${escJs(item.id)}', ${isContainer})" title="${isContainer ? 'Download this folder to this computer as a zip file' : 'Download this file to this computer'}">
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                    <rect x="2" y="3" width="20" height="14" rx="2"></rect>
+                                    <line x1="8" y1="21" x2="16" y2="21"></line>
+                                    <line x1="12" y1="17" x2="12" y2="21"></line>
+                                </svg>
+                                Save to This Computer
+                            </button>` : `<button class="dropdown-item" onclick="event.stopPropagation(); ${isContainer ? `downloadFolder('${selectedServerUdn}', '${escJs(item.id)}', '${escJs(item.title)}', '${escJs(item.artist)}', '${escJs(item.album)}', '${escJs(item.albumArtist)}')` : `downloadTrack('${escJs(item.uri)}', '${escJs(item.title)}', '${escJs(item.artist)}', '${escJs(item.album)}', '${escJs(item.albumArtist)}')`}" title="Download to local media library">
                                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                                     <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
                                     <polyline points="7 10 12 15 17 10"></polyline>
                                     <line x1="12" y1="15" x2="12" y2="3"></line>
                                 </svg>
                                 Download
-                            </button>
+                            </button>`}
                         </div>
                     </div>
                 </div>

@@ -663,6 +663,7 @@ Browse the local server in **Music** mode to see the commands. Most of them are 
 
 * **Upload** (toolbar): choose **Files…** to pick one or more files, or **Folder…** to add a whole folder of music, photos or videos. Music is filed into `Artist/Album/Title` using the file's tags, falling back to `Unknown Artist` / `Unknown Album` when tags are missing. Supported: mp3, flac, m4a, aac, wav, ogg and opus. Photos and videos are filed into `Year/Month` if a date can be determined from the file. Files that are already there are skipped.
 * **Download** (row menu, on a track or folder from another media server): copies it into the local library. Folders download in the background with a progress window, and files that already exist are skipped.
+* **Save to This Computer** (row menu, on a track or folder in the local library): downloads it through the browser to the computer you're using. A track comes as its file; a folder comes as a zip of everything in it, subfolders included.
 
 ### Folder menu (the ☰ button on each row)
 
@@ -677,6 +678,7 @@ Browse the local server in **Music** mode to see the commands. Most of them are 
 | **Sync ID3 Tags** | Writes the folder names into the files: the album folder becomes the Album tag and the artist folder becomes the Artist tag, for every audio file inside. Use it after you've renamed or merged folders. This is the opposite direction to Reimport. |
 | **Delete** | Permanently deletes the file or folder from the library. There is no recycle bin for music. |
 | **Download** | Only appears for other servers' content (see above). |
+| **Save to This Computer** | Only appears for the local library: downloads the folder to the computer you're using as a zip (see above). |
 
 On a single track the menu also offers **Sync ID3 Tags**, **Delete**, and, when the file's folder doesn't match its tags, **Move to ID3 Tag Location** (moves just that file, as Reimport does for a folder).
 
