@@ -11056,7 +11056,7 @@ function renderIphone(status) {
     if (iphoneUi.view === 'progress') return; // a finished import stays up until it's closed
 
     const devices = status.devices || [];
-    const upToDate = d => d.ready && !d.scanning && !d.error && d.newCount === 0;
+    const upToDate = d => d.ready && !d.scanning && !d.error && d.newCount !== null && d.newCount === d.newClips; // clips alone aren't worth asking about
     if (iphoneUi.manual) {
         showIphoneStatus(devices.find(d => d.ready && d.newCount > 0) || devices.find(d => !upToDate(d)) || devices[0], status);
         return;
@@ -11068,13 +11068,22 @@ function renderIphone(status) {
     } else if (iphoneUi.view === 'status') {
         const was = devices.find(x => x.id === iphoneUi.deviceId);
         closeIphoneModal();
-        if (was && !was.dismissed) showToast(`${was.name}: everything on it has already been imported`, 'success', 6000);
+        if (was && !was.dismissed) showToast(`${was.name}: all its photos and videos have already been imported`, 'success', 6000);
     }
 }
 
 const iphoneCounts = job =>
     `${job.imported.toLocaleString()} imported, ${job.skipped.toLocaleString()} already there, ${job.failed.toLocaleString()} failed`;
 const iphoneSize = bytes => bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 1e6)).toLocaleString()} MB`;
+
+// Counted as the phone's own Photos app does, where a Live Photo and its clip are one
+function iphoneItems(files, clips) {
+    const n = files - clips;
+    const parts = [];
+    if (n) parts.push(`${n.toLocaleString()} ${n === 1 ? 'photo or video' : 'photos and videos'}`);
+    if (clips) parts.push(`${clips.toLocaleString()} Live Photo ${clips === 1 ? 'clip' : 'clips'}`);
+    return parts.join(' and ') || 'nothing';
+}
 
 // Where a phone has got to: d is undefined when there isn't one
 function showIphoneStatus(d, status) {
@@ -11107,15 +11116,14 @@ function showIphoneStatus(d, status) {
         hint = 'This can take a few minutes on a phone with a lot of photos. Keep it unlocked.';
     } else if (!d.newCount) {
         step = 4;
-        text = `Everything on it has already been imported (${d.total.toLocaleString()} photos and videos).`;
+        text = `Everything on it has already been imported (${iphoneItems(d.total, d.totalClips)}).`;
         canRetry = true;
     } else {
         step = 3;
-        const n = d.newCount;
-        text = `${n.toLocaleString()} new ${n === 1 ? 'photo or video' : 'photos and videos'} to import (${iphoneSize(d.newBytes)})` +
-            (d.total > n ? `, of ${d.total.toLocaleString()} on the phone` : '') + '.';
+        text = `New to import: ${iphoneItems(d.newCount, d.newClips)} (${iphoneSize(d.newBytes)}).`;
+        if (d.total > d.newCount) text += ` On the phone in all: ${iphoneItems(d.total, d.totalClips)}.`;
         hint = 'They are copied: nothing on the iPhone is changed. Keep it plugged in and unlocked until it finishes: if it locks itself, the import waits. To stop that, set Auto-Lock to Never in its Display & Brightness settings while importing.' +
-            (status.platform === 'win32' ? ' For the original HEIC photos rather than copies converted to JPEG, set Transfer to Mac or PC to Keep Originals in the iPhone\'s Photos settings.' : '');
+            (status.platform === 'win32' ? ' The iPhone converts its photos to JPEG as they are copied, unless Transfer to Mac or PC is set to Keep Originals in its Photos settings.' : '');
         canImport = true;
     }
 
@@ -11156,8 +11164,8 @@ function showIphoneProgress(job) {
         (job.totalBytes ? ` (${iphoneSize(job.doneBytes)} of ${iphoneSize(job.totalBytes)})` : '') + left;
     iphoneEl('current').textContent = job.running
         ? (job.waiting ? 'The iPhone has locked itself. Unlock it and the import will carry on.'
-            : job.current ? `Copying ${job.current}` + (job.currentFor > 5000 ? ` (${Math.round(job.currentFor / 1000)} seconds so far)` : '') : 'Starting...')
-        : (job.error || (job.cancelled ? 'Stopped. The rest will be offered next time.' : 'Finished'));
+            : job.current ? `Copying ${job.current}` + (job.currentFor > 5000 ? ` (${Math.round(job.currentFor / 1000)} seconds so far${/\.mov$/i.test(job.current) ? ': the iPhone may be converting it' : ''})` : '') : 'Starting...')
+        : (job.error || (job.cancelled ? 'Stopped. The rest will be offered next time.' : 'Finished' + (job.clipsLeft ? `. ${job.clipsLeft.toLocaleString()} Live Photo ${job.clipsLeft === 1 ? 'clip was' : 'clips were'} left out, as the iPhone doesn't convert them properly. The photos themselves are here.` : '')));
     iphoneEl('stats').textContent = iphoneCounts(job);
     iphoneEl('stop').style.display = job.running ? '' : 'none';
     iphoneEl('stop').disabled = !!job.cancelled;

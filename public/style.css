@@ -15936,3 +15936,8 @@ body.xmas .screensaver-music-bar::before {
     font-weight: 600;
     opacity: 1;
 }
+
+/* Its closing message can run to a few lines */
+#iphone-current {
+    white-space: normal;
+}
