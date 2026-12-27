@@ -11136,6 +11136,161 @@ async function handleUpload(event) {
     }
 }
 
+// ─── Google Photos import (Google Takeout zips) ─────────────────────────────────────────────
+// The zips are sent to the server a piece at a time, which needs this page open. The import then
+// runs on the server, and the window can be closed and opened again from the Upload menu.
+const TAKEOUT_CHUNK = 16 * 1024 * 1024;
+const takeoutUi = { id: null, sending: false, stopped: false, open: false, seen: true, timer: null };
+const takeoutEl = id => document.getElementById(`takeout-${id}`);
+
+async function takeoutPost(action, body) {
+    const res = await fetch(`/api/takeout/${action}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}),
+    });
+    const data = await res.json().catch(() => ({ error: `${res.status} ${res.statusText}` }));
+    if (!res.ok) throw new Error(data.error || 'Something went wrong');
+    return data;
+}
+
+function showTakeoutView(view) {
+    takeoutEl('intro').style.display = view === 'intro' ? '' : 'none';
+    takeoutEl('progress').style.display = view === 'progress' ? '' : 'none';
+    if (view === 'intro') takeoutEl('title').textContent = 'Import from Google Photos';
+}
+
+async function openTakeoutImport() {
+    document.getElementById('upload-menu')?.classList.remove('active');
+    takeoutUi.open = true;
+    if (!takeoutUi.sending) {
+        showTakeoutView('intro');
+        await pollTakeout();
+    }
+    if (takeoutUi.open) takeoutEl('modal').style.display = 'flex';
+}
+
+function closeTakeoutModal() {
+    takeoutUi.open = false;
+    takeoutEl('modal').style.display = 'none';
+    // Once a finished import has been seen, the window goes back to its first page
+    if (!takeoutUi.sending && takeoutEl('stop').style.display === 'none') takeoutUi.seen = true;
+}
+
+async function pollTakeout() {
+    clearTimeout(takeoutUi.timer);
+    let job;
+    try { ({ job } = await (await fetch('/api/takeout')).json()); } catch { /* asked again below */ }
+    if (takeoutUi.sending) return;
+    if (job?.running) takeoutUi.seen = false;
+    if (job && !takeoutUi.seen) renderTakeout(job);
+    if (job?.running || (job === undefined && !takeoutUi.seen)) takeoutUi.timer = setTimeout(pollTakeout, 1000);
+}
+
+function renderTakeout(job) {
+    showTakeoutView('progress');
+    takeoutEl('title').textContent = job.running ? 'Importing from Google Photos'
+        : job.error ? "Google Photos import didn't finish" : job.cancelled ? 'Google Photos import stopped' : 'Imported from Google Photos';
+    takeoutEl('bar').style.width = `${job.totalBytes ? Math.round(job.doneBytes / job.totalBytes * 100) : 0}%`;
+    const n = x => x.toLocaleString();
+    takeoutEl('current').textContent = job.running
+        ? (job.total ? `${n(job.done)} of ${n(job.total)}: ${job.current}` : 'Reading the zips...') + ' (You can close this window: the import carries on.)'
+        : job.error || (job.cancelled ? 'Stopped. What was imported stays, and is skipped if you import the zips again.' : job.failed ? 'Finished, but some files failed. Keep the zips: importing them again skips what is already here.' : 'Finished. You can delete the zips now.');
+    takeoutEl('stats').textContent = [
+        `${n(job.imported)} imported`, `${n(job.skipped)} already there`, `${n(job.failed)} failed`,
+        job.left && `${n(job.left)} in the bin or Locked Folder left out`,
+        job.unsupported && `${n(job.unsupported)} of other kinds left out`,
+    ].filter(Boolean).join(', ');
+    takeoutEl('stop').style.display = job.running ? '' : 'none';
+    takeoutEl('stop').disabled = job.cancelled;
+
+    const log = takeoutEl('log');
+    const wasAtBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 8;
+    const looks = { done: ['✓', '#4ade80'], skipped: ['—', '#94a3b8'], failed: ['✗', '#f87171'] };
+    log.replaceChildren(...job.log.map(e => {
+        const row = document.createElement('div');
+        const [mark, color] = looks[e.kind];
+        row.textContent = `${mark} ${e.text}`;
+        row.title = e.text;
+        row.style.cssText = `font-size:14px;line-height:1.6;color:${color};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:1px 0;flex-shrink:0;`;
+        return row;
+    }));
+    if (wasAtBottom) log.scrollTop = log.scrollHeight;
+}
+
+async function sendTakeout(event) {
+    const files = Array.from(event.target.files);
+    event.target.value = '';
+    if (!files.length || takeoutUi.sending) return;
+
+    clearTimeout(takeoutUi.timer);
+    Object.assign(takeoutUi, { sending: true, stopped: false, id: null });
+    const warn = e => e.preventDefault();
+    window.addEventListener('beforeunload', warn);
+    showTakeoutView('progress');
+    takeoutEl('title').textContent = 'Sending to AMMUI';
+    takeoutEl('bar').style.width = '0%';
+    takeoutEl('current').textContent = 'Starting...';
+    takeoutEl('stats').textContent = '';
+    takeoutEl('log').replaceChildren();
+    takeoutEl('stop').style.display = '';
+    takeoutEl('stop').disabled = false;
+
+    const total = files.reduce((n, f) => n + f.size, 0);
+    let sent = 0;
+    try {
+        ({ id: takeoutUi.id } = await takeoutPost('begin', { files: files.map(f => ({ name: f.name, size: f.size })) }));
+        for (const [i, file] of files.entries()) {
+            for (let offset = 0; offset < file.size; offset += TAKEOUT_CHUNK) {
+                if (takeoutUi.stopped) throw new Error('Stopped');
+                takeoutEl('current').textContent = `Sending ${file.name} (${i + 1} of ${files.length}). Keep this page open until the import starts.`;
+                const piece = file.slice(offset, offset + TAKEOUT_CHUNK);
+                await sendTakeoutPiece(`/api/takeout/chunk?id=${takeoutUi.id}&file=${i}&offset=${offset}`, piece, file.name);
+                sent += piece.size;
+                takeoutEl('bar').style.width = `${Math.round(sent / total * 100)}%`;
+                takeoutEl('stats').textContent = `${(sent / 1e9).toFixed(1)} of ${(total / 1e9).toFixed(1)} GB sent`;
+            }
+        }
+        if (takeoutUi.stopped) throw new Error('Stopped');
+        await takeoutPost('start', { id: takeoutUi.id });
+        takeoutUi.sending = false;
+        takeoutUi.seen = false;
+        pollTakeout();
+    } catch (err) {
+        if (takeoutUi.id) takeoutPost('cancel', { id: takeoutUi.id }).catch(() => { });
+        takeoutUi.sending = false;
+        showTakeoutView('intro');
+        if (!takeoutUi.stopped) showToast(err.message, 'error', 10000);
+    } finally {
+        window.removeEventListener('beforeunload', warn);
+    }
+}
+
+// A dropped connection is retried; anything the server says no to isn't
+async function sendTakeoutPiece(url, piece, name) {
+    try { await piece.slice(0, 1).arrayBuffer(); }
+    catch { throw new Error(`Can't read ${name}: has it been moved or deleted?`); }
+    for (let attempt = 1; ; attempt++) {
+        let res;
+        try {
+            res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: piece });
+        } catch {
+            if (attempt >= 6 || takeoutUi.stopped) throw new Error("Couldn't reach the server");
+            takeoutEl('current').textContent = `Connection lost while sending ${name}. Trying again...`;
+            await new Promise(r => setTimeout(r, 1000 * 2 ** (attempt - 1)));
+            continue;
+        }
+        if (res.ok) return;
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || `${res.status} ${res.statusText}`);
+    }
+}
+
+async function stopTakeout() {
+    takeoutEl('stop').disabled = true;
+    if (takeoutUi.sending) { takeoutUi.stopped = true; return; } // it stops after the piece being sent
+    try { await takeoutPost('cancel'); } catch (err) { showToast(err.message, 'error'); }
+    pollTakeout();
+}
+
 function renderAlphabet() {
     const alphabetScroll = document.getElementById('alphabet-scroll');
     if (!alphabetScroll || !alphabetScroll.classList.contains('visible')) return;

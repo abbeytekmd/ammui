@@ -73,6 +73,7 @@ import {
 } from './lib/db.js';
 import { useSecretKeyIn, encryptSecret, decryptSecret } from './lib/secret-box.js';
 import { createFolderSync } from './lib/folder-sync.js';
+import { createTakeoutImport } from './lib/google-takeout.js';
 import { PeerListener, PeerConnections, PeerError, derivePeerKey, DEFAULT_PEER_PORT, MIN_PEER_PASSWORD } from './lib/peer-link.js';
 import { GAMES_SERVICE, GAMES_SERVICE_VERSION, SNAPSHOT_DAYS, KEEP_MS as PEER_GAMES_KEEP_MS, gamesServiceRouter, GameResultsSync } from './lib/peer-services/games.js';
 import { MEDIA_SERVICE, MEDIA_SERVICE_VERSION, ShareRules, libraryTagIndex, cleanLibraryPath, mediaServiceRouter, PeerMediaServer, mountPeerMediaRoutes } from './lib/peer-services/media.js';
@@ -5328,10 +5329,11 @@ app.post('/api/upload-local-file', upload.single('file'), async (req, res) => {
 // skipped (and the temp file removed); a different one of that name is kept too, as name_1 (see
 // lib/place-file.js). Answers { type, year, month, dateDir, filedAs } or { skipped, dateDir, filedAs }.
 // `keepSource`: tempPath is someone's own file (File Sync), copied in and left where it is.
-async function fileLocalMedia(tempPath, filename, { hintSegments, livePhoto = false, photoDir = null, photoName = null, keepSource = false } = {}) {
+// `takenAt`: when it was taken, for one that doesn't say so itself (Google Photos).
+async function fileLocalMedia(tempPath, filename, { hintSegments, livePhoto = false, photoDir = null, photoName = null, keepSource = false, takenAt = null } = {}) {
     const localDir = path.join(__dirname, 'local');
     const isVideo = VIDEO_EXTS.has(path.extname(filename).toLowerCase());
-    const detected = await detectPictureDate(tempPath, { hintFilename: filename, hintSegments, useBirthtime: false });
+    const detected = await detectPictureDate(tempPath, { hintFilename: filename, hintSegments, useBirthtime: false, takenAt });
     const dateDir = isVideo && livePhoto && photoDir ? photoDir : dateFolder(detected);
     const live = isVideo && (livePhoto || hasPhotoBeside(path.join(localDir, 'pictures', dateDir), filename));
 
@@ -5428,6 +5430,35 @@ app.post('/api/file-sync/nextcloud/folders', express.json(), fileSyncRoute(req =
 app.delete('/api/file-sync/folders/:id', fileSyncRoute(req => folderSync().removeFolder(req.params.id)));
 app.post('/api/file-sync/run', express.json(), fileSyncRoute(req => folderSync().run(req.body?.id || null)));
 app.post('/api/file-sync/cancel', fileSyncRoute(() => folderSync().cancel()));
+
+// ─── Importing a Google Photos export (Google Takeout zips) ─────────────────────────────────
+// See lib/google-takeout.js. Made on first use, like File Sync.
+let takeoutInstance = null;
+const takeout = () => takeoutInstance ??= createTakeoutImport({
+    workDir: path.join(__dirname, 'uploads', 'takeout'),
+    imageExts: IMAGE_EXTS,
+    videoExts: VIDEO_EXTS,
+    fileMedia: (src, filename, opts) => fileLocalMedia(src, filename, opts),
+    onImported: () => markDirty(SERVER_UDN, findDeviceByUdn),
+    log: msg => console.log(msg),
+});
+
+const takeoutRoute = fn => async (req, res) => {
+    try {
+        res.json(await fn(req) ?? takeout().status());
+    } catch (err) {
+        res.status(400).json({ error: err.message });
+    }
+};
+app.get('/api/takeout', takeoutRoute(() => { }));
+app.post('/api/takeout/begin', express.json(), takeoutRoute(async req => ({ id: await takeout().begin(req.body?.files) })));
+// The body is a piece of the zip, as it is
+app.post('/api/takeout/chunk', takeoutRoute(async req => {
+    await takeout().chunk(req.query.id, Number(req.query.file), Number(req.query.offset), req);
+    return { ok: true };
+}));
+app.post('/api/takeout/start', express.json(), takeoutRoute(req => takeout().start(req.body?.id)));
+app.post('/api/takeout/cancel', express.json(), takeoutRoute(req => takeout().cancel(req.body?.id)));
 
 app.post('/api/delete', express.json(), async (req, res) => {
     const { id } = req.body;
@@ -8227,6 +8258,7 @@ function startServices() {
     scheduleUpdateChecks();
     startIndexScheduler(findDeviceByUdn);
     folderSync().start();
+    takeout().clear().catch(err => console.warn(`[TAKEOUT] ${err.message}`));
     smartHome.startBackgroundDiscovery();
     applyPeerListener();
     // What each connected server offers, and its name, can change when it's updated or renamed
@@ -9689,7 +9721,8 @@ function dateToYearMonth(date) {
 // useBirthtime: fall back to filesystem birthtime as a last resort. Only meaningful when localPath
 // is a file that already existed in the library — for a file we just downloaded/uploaded to a temp
 // path, birthtime is just "now" and would mask a genuinely unknown date as the current month.
-async function detectPictureDate(localPath, { hintFilename, hintSegments, useBirthtime = true } = {}) {
+// takenAt: a Date known from elsewhere, used when the file has none of its own
+async function detectPictureDate(localPath, { hintFilename, hintSegments, useBirthtime = true, takenAt = null } = {}) {
     const filename = hintFilename || path.basename(localPath);
 
     // 1. EXIF date fields (DateTimeOriginal, then CreateDate)
@@ -9723,6 +9756,8 @@ async function detectPictureDate(localPath, { hintFilename, hintSegments, useBir
             }
         }
     }
+
+    if (takenAt) return dateToYearMonth(takenAt);
 
     // 2. Date in filename
     const d = extractDateFromString(filename);

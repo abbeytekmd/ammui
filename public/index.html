@@ -8,7 +8,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="style.css?v=123">
+    <link rel="stylesheet" href="style.css?v=124">
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 </head>
@@ -384,11 +384,22 @@
                                         </svg>
                                         Folder&hellip;
                                     </button>
+                                    <button class="dropdown-item" onclick="openTakeoutImport()" title="Import photos and videos exported from Google Photos">
+                                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                            stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                            <rect x="3" y="3" width="18" height="18" rx="2"></rect>
+                                            <circle cx="8.5" cy="8.5" r="1.5"></circle>
+                                            <polyline points="21 15 16 10 5 21"></polyline>
+                                        </svg>
+                                        Google Photos&hellip;
+                                    </button>
                                 </div>
                                 <input type="file" id="upload-files-input" style="display: none;" multiple
                                     accept="audio/*,image/*,video/*" onchange="handleUpload(event)">
                                 <input type="file" id="upload-folder-input" style="display: none;" webkitdirectory multiple
                                     onchange="handleUpload(event)">
+                                <input type="file" id="takeout-input" style="display: none;" multiple accept=".zip"
+                                    onchange="sendTakeout(event)">
                             </div>
                             <button id="btn-voice" onclick="toggleVoiceCommand()" class="btn-control btn-action-lg"
                                 title="Voice commands: &quot;play &lt;song or album&gt; by &lt;artist&gt;&quot;, &quot;queue ...&quot;, &quot;next&quot;, &quot;pause&quot;, &quot;stop&quot;, &quot;volume 30&quot;">
@@ -2849,6 +2860,43 @@
         </div>
     </div>
 
+    <!-- Google Photos import: how to get the export, then its progress -->
+    <div id="takeout-modal" class="modal-overlay" style="display: none;">
+        <div class="modal-content download-progress-modal-content">
+            <div class="modal-header">
+                <h3 id="takeout-title">Import from Google Photos</h3>
+            </div>
+            <div id="takeout-intro" style="padding: 1.25rem 1.5rem 1.5rem;">
+                <ol style="margin: 0 0 1rem; padding-left: 1.25rem; line-height: 1.6;">
+                    <li>Go to <a style="color: #60a5fa;" href="https://takeout.google.com/settings/takeout/custom/photos" target="_blank" rel="noopener">Google Takeout</a>
+                        and export <b>Google Photos</b>, with <b>.zip</b> as the file type.</li>
+                    <li>Google emails you when it's ready, which can take hours or days. Download every zip, and don't unpack them.</li>
+                    <li>Choose all of the zips here together.</li>
+                </ol>
+                <p class="settings-hint" style="margin: 0 0 1rem;">Photos are filed by date, and any already in the library are
+                    skipped. Albums aren't kept. Nothing is changed in Google Photos.</p>
+                <div style="display: flex; gap: 0.75rem; justify-content: flex-end;">
+                    <button class="btn-control ghost" onclick="closeTakeoutModal()">Close</button>
+                    <button class="btn-control" onclick="document.getElementById('takeout-input').click()">Choose zips&hellip;</button>
+                </div>
+            </div>
+            <div id="takeout-progress" style="display: none;">
+                <div class="download-progress-body">
+                    <div class="download-progress-bar-wrap">
+                        <div id="takeout-bar"></div>
+                    </div>
+                    <div id="takeout-current" class="download-progress-current" style="white-space: normal;" role="status"></div>
+                    <div id="takeout-log" class="download-progress-log"></div>
+                </div>
+                <div class="modal-footer">
+                    <div id="takeout-stats" class="download-progress-stats"></div>
+                    <button id="takeout-stop" class="btn-control ghost" onclick="stopTakeout()">Stop</button>
+                    <button id="takeout-close" class="btn-control" onclick="closeTakeoutModal()">Close</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- Console Log Modal -->
 
     <!-- Database Stats Modal -->
@@ -3432,7 +3480,7 @@
         import { splitShoppingLine, shoppingItemKey } from './shopping-items.js';
         Object.assign(window, { splitShoppingLine, shoppingItemKey });
     </script>
-    <script src="app.js?v=110"></script>
+    <script src="app.js?v=111"></script>
     <script src="peers.js?v=4"></script>
     <script src="slideshow.js?v=27"></script>
     <script src="timers.js?v=2"></script>
