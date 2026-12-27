@@ -11114,7 +11114,7 @@ function showIphoneStatus(d, status) {
         const n = d.newCount;
         text = `${n.toLocaleString()} new ${n === 1 ? 'photo or video' : 'photos and videos'} to import (${iphoneSize(d.newBytes)})` +
             (d.total > n ? `, of ${d.total.toLocaleString()} on the phone` : '') + '.';
-        hint = 'They are copied: nothing on the iPhone is changed. Keep it plugged in and unlocked until it finishes.' +
+        hint = 'They are copied: nothing on the iPhone is changed. Keep it plugged in and unlocked until it finishes: if it locks itself, the import waits. To stop that, set Auto-Lock to Never in its Display & Brightness settings while importing.' +
             (status.platform === 'win32' ? ' For the original HEIC photos rather than copies converted to JPEG, set Transfer to Mac or PC to Keep Originals in the iPhone\'s Photos settings.' : '');
         canImport = true;
     }
@@ -11155,7 +11155,8 @@ function showIphoneProgress(job) {
     iphoneEl('amount').textContent = `${Math.round(part * 100)}%: ${job.done.toLocaleString()} of ${job.total.toLocaleString()}` +
         (job.totalBytes ? ` (${iphoneSize(job.doneBytes)} of ${iphoneSize(job.totalBytes)})` : '') + left;
     iphoneEl('current').textContent = job.running
-        ? (job.current ? `Last copied: ${job.current}` : 'Starting...')
+        ? (job.waiting ? 'The iPhone has locked itself. Unlock it and the import will carry on.'
+            : job.current ? `Copying ${job.current}` + (job.currentFor > 5000 ? ` (${Math.round(job.currentFor / 1000)} seconds so far)` : '') : 'Starting...')
         : (job.error || (job.cancelled ? 'Stopped. The rest will be offered next time.' : 'Finished'));
     iphoneEl('stats').textContent = iphoneCounts(job);
     iphoneEl('stop').style.display = job.running ? '' : 'none';
