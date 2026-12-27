@@ -69,10 +69,9 @@ import {
     listInventoryGroups, getInventoryGroup, saveInventoryGroup, deleteInventoryGroup,
     listInventoryItems, getInventoryItem, saveInventoryItem, setInventoryItemPicture, getInventoryItemPicture, deleteInventoryItem,
     getFacePeople, getFaceSamples, addFaceSamples, deleteFaceSample, deleteFacePerson, getFaceScan, setFaceScans, getPhotoHash, setPhotoHash,
-    getIphoneImports, addIphoneImport, getFileSyncImports, addFileSyncImport,
+    getFileSyncImports, addFileSyncImport,
 } from './lib/db.js';
 import { useSecretKeyIn, encryptSecret, decryptSecret } from './lib/secret-box.js';
-import { createIphoneImporter } from './lib/iphone-import.js';
 import { createFolderSync } from './lib/folder-sync.js';
 import { PeerListener, PeerConnections, PeerError, derivePeerKey, DEFAULT_PEER_PORT, MIN_PEER_PASSWORD } from './lib/peer-link.js';
 import { GAMES_SERVICE, GAMES_SERVICE_VERSION, SNAPSHOT_DAYS, KEEP_MS as PEER_GAMES_KEEP_MS, gamesServiceRouter, GameResultsSync } from './lib/peer-services/games.js';
@@ -1884,13 +1883,6 @@ const EXTERNAL_TOOLS = [
     { id: 'npm', name: 'npm', cmd: ['npm', '--version'], shell: true,
       usedFor: 'Installing new packages during Update & Restart (comes with Node.js)',
       install: { win32: 'winget install OpenJS.NodeJS.LTS', other: 'sudo apt-get install npm' } },
-    // Windows reads a plugged-in iPhone itself; Linux needs these
-    { id: 'idevice_id', name: 'libimobiledevice', cmd: ['idevice_id', '--version'], platforms: ['linux'],
-      usedFor: 'Importing photos from an iPhone plugged in by USB (finding it and asking it to trust this computer)',
-      install: { other: 'sudo apt-get install libimobiledevice-utils usbmuxd' } },
-    { id: 'ifuse', name: 'ifuse', cmd: ['ifuse', '--version'], platforms: ['linux'],
-      usedFor: 'Importing photos from an iPhone plugged in by USB (opening its photos)',
-      install: { other: 'sudo apt-get install ifuse' } },
 ];
 
 // The file a no-shell spawn(name) would launch, searched the way Node does: each PATH entry
@@ -1918,7 +1910,7 @@ async function shellLookup(name) {
 }
 
 app.get('/api/tools/status', async (_req, res) => {
-    const tools = await Promise.all(EXTERNAL_TOOLS.filter(t => !t.platforms || t.platforms.includes(process.platform)).map(async tool => {
+    const tools = await Promise.all(EXTERNAL_TOOLS.map(async tool => {
         let found = false, version = '', error = '';
         const shellPaths = await shellLookup(tool.cmd[0]);
         // A shell-launched tool (npm) runs whatever the shell lookup finds first.
@@ -5437,51 +5429,6 @@ app.delete('/api/file-sync/folders/:id', fileSyncRoute(req => folderSync().remov
 app.post('/api/file-sync/run', express.json(), fileSyncRoute(req => folderSync().run(req.body?.id || null)));
 app.post('/api/file-sync/cancel', fileSyncRoute(() => folderSync().cancel()));
 
-// ─── Importing from an iPhone plugged into this computer ────────────────────────────────────
-// Seen when it's plugged in; nothing is imported until someone says so (see lib/iphone-import.js)
-// Made on first use: the extension lists it needs are defined further down this file
-let iphoneImporterInstance = null;
-const iphoneImporter = () => iphoneImporterInstance ??= createIphoneImporter({
-    workDir: path.join(__dirname, 'uploads', 'iphone'),
-    mediaExts: new Set([...IMAGE_EXTS, ...VIDEO_EXTS]),
-    imageExts: IMAGE_EXTS,
-    videoExts: VIDEO_EXTS,
-    fileMedia: (tempPath, filename, opts) => fileLocalMedia(tempPath, filename, opts),
-    ledger: { get: getIphoneImports, add: addIphoneImport },
-    onImported: () => markDirty(SERVER_UDN, findDeviceByUdn),
-    log: msg => console.log(msg),
-});
-
-app.get('/api/iphone/status', (_req, res) => res.json(iphoneImporter().status()));
-
-app.post('/api/iphone/import', express.json(), async (req, res) => {
-    try {
-        await iphoneImporter().importFrom(req.body?.id);
-        res.json(iphoneImporter().status());
-    } catch (err) {
-        res.status(400).json({ error: err.message });
-    }
-});
-
-app.post('/api/iphone/rescan', express.json(), async (req, res) => {
-    try {
-        await iphoneImporter().rescan(req.body?.id);
-        res.json(iphoneImporter().status());
-    } catch (err) {
-        res.status(400).json({ error: err.message });
-    }
-});
-
-app.post('/api/iphone/cancel', (_req, res) => {
-    iphoneImporter().cancel();
-    res.json(iphoneImporter().status());
-});
-
-app.post('/api/iphone/dismiss', express.json(), (req, res) => {
-    iphoneImporter().dismiss(req.body?.id);
-    res.json(iphoneImporter().status());
-});
-
 app.post('/api/delete', express.json(), async (req, res) => {
     const { id } = req.body;
     if (!id) return res.status(400).json({ error: 'ID (path) is required' });
@@ -8279,7 +8226,6 @@ function startServices() {
     scheduleS3Sync();
     scheduleUpdateChecks();
     startIndexScheduler(findDeviceByUdn);
-    iphoneImporter().start();
     folderSync().start();
     smartHome.startBackgroundDiscovery();
     applyPeerListener();
