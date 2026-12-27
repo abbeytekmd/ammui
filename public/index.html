@@ -8,7 +8,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="style.css?v=120">
+    <link rel="stylesheet" href="style.css?v=121">
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 </head>
@@ -383,6 +383,14 @@
                                             <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
                                         </svg>
                                         Folder&hellip;
+                                    </button>
+                                    <button class="dropdown-item" onclick="openIphoneImport()" title="Import photos and videos from an iPhone plugged into the computer running AMMUI">
+                                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                            stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                            <rect x="6" y="2" width="12" height="20" rx="2"></rect>
+                                            <line x1="11" y1="18" x2="13" y2="18"></line>
+                                        </svg>
+                                        From iPhone&hellip;
                                     </button>
                                 </div>
                                 <input type="file" id="upload-files-input" style="display: none;" multiple
@@ -2856,10 +2864,17 @@
                 <h3 id="iphone-title">iPhone connected</h3>
             </div>
             <div id="iphone-ask" style="padding: 1.25rem 1.5rem 1.5rem; display: flex; flex-direction: column; gap: 1rem;">
-                <p id="iphone-ask-text" style="margin: 0;"></p>
+                <ol id="iphone-steps" class="iphone-steps">
+                    <li>Plug in</li>
+                    <li>Unlock and trust</li>
+                    <li>Find new photos</li>
+                    <li>Import</li>
+                </ol>
+                <p id="iphone-ask-text" style="margin: 0;" role="status" aria-live="polite"></p>
                 <p id="iphone-ask-hint" class="settings-hint" style="margin: 0;"></p>
                 <div style="display: flex; gap: 0.75rem; justify-content: flex-end;">
-                    <button class="btn-control ghost" onclick="dismissIphoneImport()">Not now</button>
+                    <button class="btn-control ghost" id="iphone-dismiss" onclick="dismissIphoneImport()">Not now</button>
+                    <button class="btn-control" id="iphone-retry" onclick="rescanIphone()" style="display: none;">Check again</button>
                     <button class="btn-control" id="iphone-import-btn" onclick="startIphoneImport()">Import</button>
                 </div>
             </div>
@@ -2868,13 +2883,14 @@
                     <div class="download-progress-bar-wrap">
                         <div id="iphone-bar" class="iphone-bar"></div>
                     </div>
+                    <div id="iphone-amount" class="download-progress-stats"></div>
                     <div id="iphone-current" class="download-progress-current"></div>
                     <div id="iphone-log" class="download-progress-log"></div>
                 </div>
                 <div class="modal-footer">
                     <div id="iphone-stats" class="download-progress-stats"></div>
                     <button id="iphone-stop" class="btn-control ghost" onclick="stopIphoneImport()">Stop</button>
-                    <button id="iphone-close" class="btn-modal-close" onclick="closeIphoneModal()" style="display: none;">Close</button>
+                    <button id="iphone-close" class="btn-control" onclick="closeIphoneModal()" style="display: none;">Close</button>
                 </div>
             </div>
         </div>
@@ -3463,7 +3479,7 @@
         import { splitShoppingLine, shoppingItemKey } from './shopping-items.js';
         Object.assign(window, { splitShoppingLine, shoppingItemKey });
     </script>
-    <script src="app.js?v=102"></script>
+    <script src="app.js?v=103"></script>
     <script src="peers.js?v=4"></script>
     <script src="slideshow.js?v=27"></script>
     <script src="timers.js?v=2"></script>

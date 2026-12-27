@@ -11010,17 +11010,20 @@ function closeUploadFolderModal() {
 }
 
 // ─── iPhone plugged into the server ─────────────────────────────────────────────────────────
-// The server notices a phone plugged in by USB and works out what on it hasn't been imported
-// yet; this asks whether to import it, then follows the import (which carries on on the server
-// if this page is closed). "Not now" goes for every screen, until the phone is plugged in again.
+// The server notices a phone plugged in by USB. This window opens and follows it all the way:
+// waiting for it to be unlocked, looking for what hasn't been imported, asking, then the import
+// (which carries on on the server if this page is closed). "Not now" goes for every screen, until
+// the phone is plugged in again. Upload > From iPhone opens it at any time.
 const iphoneUi = {
-    view: null,          // null (closed), 'ask' or 'progress'
-    askingId: null,      // the phone being asked about
+    view: null,          // null (closed), 'status' (anything up to the import) or 'progress'
+    manual: false,       // opened from the Upload menu: stays open whatever the phone is doing
+    deviceId: null,      // the phone the status is about
+    starting: false,     // Import has been pressed
     hiddenJob: null,     // startedAt of an import whose progress was closed while it ran
     shownJob: null,      // startedAt of the import the progress view is showing
-    told: new Map(),     // phone id -> the last thing a toast said about it
-    timer: null,
+    fast: null,          // timer for the next poll while the window is open
 };
+const iphoneEl = id => document.getElementById(`iphone-${id}`);
 
 async function pollIphone() {
     if (document.hidden) return;
@@ -11029,83 +11032,139 @@ async function pollIphone() {
         const res = await fetch('/api/iphone/status');
         if (!res.ok) return;
         status = await res.json();
-    } catch { return; }
+    } catch {
+        return;
+    } finally {
+        clearTimeout(iphoneUi.fast);
+        if (iphoneUi.view) iphoneUi.fast = setTimeout(pollIphone, 1000);
+    }
     renderIphone(status);
 }
 
 function renderIphone(status) {
     const job = status.job;
     // The import shows on the screens that were asking about that phone (others carry on as they were)
-    const askedHere = iphoneUi.view === 'ask' && job?.deviceId === iphoneUi.askingId;
+    const askedHere = iphoneUi.view === 'status' && (iphoneUi.manual || job?.deviceId === iphoneUi.deviceId);
     if (job && iphoneUi.hiddenJob !== job.startedAt && (iphoneUi.shownJob === job.startedAt || (job.running && askedHere))) {
         showIphoneProgress(job);
         return;
     }
     if (job && !job.running && iphoneUi.hiddenJob === job.startedAt) {
         iphoneUi.hiddenJob = null;
-        showToast(`${job.deviceName}: ${job.imported.toLocaleString()} imported, ${job.skipped.toLocaleString()} already there, ${job.failed.toLocaleString()} failed`,
-            job.failed || job.error ? 'error' : 'success', 8000);
+        showToast(`${job.deviceName}: ${iphoneCounts(job)}`, job.failed || job.error ? 'error' : 'success', 8000);
     }
     if (iphoneUi.view === 'progress') return; // a finished import stays up until it's closed
 
-    const present = new Set((status.devices || []).map(d => d.id));
-    for (const id of iphoneUi.told.keys()) if (!present.has(id)) iphoneUi.told.delete(id);
-
-    for (const d of status.devices || []) {
-        const note = !d.ready ? `${d.name} connected: ${d.message}` : d.error ? `${d.name}: ${d.error}` : '';
-        if (note && iphoneUi.told.get(d.id) !== note) showToast(note, d.error ? 'error' : 'info', 8000);
-        iphoneUi.told.set(d.id, note);
-    }
-
-    const offer = (status.devices || []).find(d => d.ready && !d.dismissed && d.newCount > 0);
-    if (iphoneUi.view === 'ask') {
-        if (!offer || offer.id !== iphoneUi.askingId) closeIphoneModal();
+    const devices = status.devices || [];
+    const upToDate = d => d.ready && !d.scanning && !d.error && d.newCount === 0;
+    if (iphoneUi.manual) {
+        showIphoneStatus(devices.find(d => d.ready && d.newCount > 0) || devices.find(d => !upToDate(d)) || devices[0], status);
         return;
     }
-    // Not over the slideshow: it's asked once someone is using the screen
-    if (offer && !(typeof slideshow !== 'undefined' && slideshow?.isActive)) showIphoneAsk(offer, status.platform);
+    const d = devices.find(x => !x.dismissed && !upToDate(x));
+    if (d) {
+        // Not over the slideshow: it's asked once someone is using the screen
+        if (iphoneUi.view || !(typeof slideshow !== 'undefined' && slideshow?.isActive)) showIphoneStatus(d, status);
+    } else if (iphoneUi.view === 'status') {
+        const was = devices.find(x => x.id === iphoneUi.deviceId);
+        closeIphoneModal();
+        if (was && !was.dismissed) showToast(`${was.name}: everything on it has already been imported`, 'success', 6000);
+    }
 }
 
-function showIphoneAsk(d, platform) {
-    iphoneUi.view = 'ask';
-    iphoneUi.askingId = d.id;
-    const n = d.newCount, total = d.total;
-    document.getElementById('iphone-title').textContent = `${d.name} connected`;
-    document.getElementById('iphone-ask-text').textContent =
-        `It has ${n.toLocaleString()} ${n === 1 ? 'photo or video' : 'photos and videos'} that ${n === 1 ? "hasn't" : "haven't"} been imported` +
-        (total > n ? ` (of ${total.toLocaleString()} on the phone)` : '') + '. Import them into the library?';
-    document.getElementById('iphone-ask-hint').textContent =
-        'Keep the iPhone plugged in and unlocked until it finishes.' +
-        (platform === 'win32' ? ' For the original HEIC photos rather than copies converted to JPEG, set Settings › Photos › Transfer to Mac or PC to Keep Originals on the iPhone.' : '');
-    document.getElementById('iphone-import-btn').disabled = false;
-    document.getElementById('iphone-ask').style.display = '';
-    document.getElementById('iphone-progress').style.display = 'none';
-    document.getElementById('iphone-modal').style.display = 'flex';
+const iphoneCounts = job =>
+    `${job.imported.toLocaleString()} imported, ${job.skipped.toLocaleString()} already there, ${job.failed.toLocaleString()} failed`;
+const iphoneSize = bytes => bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 1e6)).toLocaleString()} MB`;
+
+// Where a phone has got to: d is undefined when there isn't one
+function showIphoneStatus(d, status) {
+    if (iphoneUi.view !== 'status') {
+        iphoneUi.view = 'status';
+        iphoneEl('ask').style.display = 'flex';
+        iphoneEl('progress').style.display = 'none';
+        iphoneEl('modal').style.display = 'flex';
+        clearTimeout(iphoneUi.fast);
+        iphoneUi.fast = setTimeout(pollIphone, 1000);
+    }
+    iphoneUi.deviceId = d?.id ?? null;
+
+    let step, text, hint = '', canImport = false, canRetry = false;
+    if (!d) {
+        step = 0;
+        text = status.problem || 'Plug the iPhone into the computer running AMMUI with a USB cable.';
+        if (!status.problem) hint = 'It shows here a few seconds after it\'s plugged in.';
+    } else if (!d.ready) {
+        step = 1;
+        text = 'Unlock the iPhone, then tap Trust or Allow if it asks, and enter its passcode.';
+        hint = 'Still waiting after doing that? Unplug it, unlock it, and plug it back in.' + (d.detail ? ` (${d.detail}.)` : '');
+    } else if (d.error && !d.scanning) {
+        step = 2;
+        text = d.error;
+        canRetry = true;
+    } else if (d.scanning || d.newCount === null) {
+        step = 2;
+        text = d.scanned ? `Looking for new photos and videos: ${d.scanned.toLocaleString()} files seen so far...` : 'Looking for new photos and videos...';
+        hint = 'This can take a few minutes on a phone with a lot of photos. Keep it unlocked.';
+    } else if (!d.newCount) {
+        step = 4;
+        text = `Everything on it has already been imported (${d.total.toLocaleString()} photos and videos).`;
+        canRetry = true;
+    } else {
+        step = 3;
+        const n = d.newCount;
+        text = `${n.toLocaleString()} new ${n === 1 ? 'photo or video' : 'photos and videos'} to import (${iphoneSize(d.newBytes)})` +
+            (d.total > n ? `, of ${d.total.toLocaleString()} on the phone` : '') + '.';
+        hint = 'They are copied: nothing on the iPhone is changed. Keep it plugged in and unlocked until it finishes.' +
+            (status.platform === 'win32' ? ' For the original HEIC photos rather than copies converted to JPEG, set Transfer to Mac or PC to Keep Originals in the iPhone\'s Photos settings.' : '');
+        canImport = true;
+    }
+
+    iphoneEl('title').textContent = d ? d.name : 'Import from iPhone';
+    iphoneEl('ask-text').textContent = text;
+    iphoneEl('ask-hint').textContent = hint;
+    [...iphoneEl('steps').children].forEach((li, i) => {
+        li.className = i < step ? 'done' : i === step ? 'current' : '';
+    });
+    const btn = iphoneEl('import-btn');
+    btn.style.display = canImport ? '' : 'none';
+    btn.disabled = iphoneUi.starting;
+    btn.textContent = iphoneUi.starting ? 'Starting...' : 'Import';
+    iphoneEl('retry').style.display = canRetry ? '' : 'none';
+    iphoneEl('dismiss').textContent = canImport ? 'Not now' : 'Close';
 }
 
 function showIphoneProgress(job) {
     if (iphoneUi.view !== 'progress' || iphoneUi.shownJob !== job.startedAt) {
         iphoneUi.view = 'progress';
         iphoneUi.shownJob = job.startedAt;
-        document.getElementById('iphone-ask').style.display = 'none';
-        document.getElementById('iphone-progress').style.display = '';
-        document.getElementById('iphone-log').innerHTML = '';
-        document.getElementById('iphone-modal').style.display = 'flex';
+        iphoneEl('ask').style.display = 'none';
+        iphoneEl('progress').style.display = '';
+        iphoneEl('log').innerHTML = '';
+        iphoneEl('modal').style.display = 'flex';
     }
-    document.getElementById('iphone-title').textContent =
+    iphoneEl('title').textContent =
         `${job.running ? 'Importing from' : job.cancelled ? 'Stopped importing from' : 'Imported from'} ${job.deviceName}`;
-    document.getElementById('iphone-bar').style.width = `${job.total ? Math.round(job.done / job.total * 100) : 0}%`;
-    document.getElementById('iphone-current').textContent = job.running
-        ? (job.current ? `${job.done.toLocaleString()} of ${job.total.toLocaleString()}: ${job.current}` : 'Starting...')
-        : (job.error || 'Finished');
-    document.getElementById('iphone-stats').textContent =
-        `${job.imported.toLocaleString()} imported, ${job.skipped.toLocaleString()} already there, ${job.failed.toLocaleString()} failed`;
-    document.getElementById('iphone-stop').style.display = job.running ? '' : 'none';
-    const close = document.getElementById('iphone-close');
+    // By size, as one video can take as long as a hundred photos
+    const part = job.totalBytes ? job.doneBytes / job.totalBytes : job.total ? job.done / job.total : 0;
+    iphoneEl('bar').style.width = `${Math.round(part * 100)}%`;
+    let left = '';
+    if (job.running && part > 0 && job.elapsed > 10000) {
+        const mins = Math.ceil(job.elapsed * (1 - part) / part / 60000);
+        left = mins > 90 ? `, about ${Math.round(mins / 60)} hours left` : `, about ${mins} min left`;
+    }
+    iphoneEl('amount').textContent = `${Math.round(part * 100)}%: ${job.done.toLocaleString()} of ${job.total.toLocaleString()}` +
+        (job.totalBytes ? ` (${iphoneSize(job.doneBytes)} of ${iphoneSize(job.totalBytes)})` : '') + left;
+    iphoneEl('current').textContent = job.running
+        ? (job.current ? `Last copied: ${job.current}` : 'Starting...')
+        : (job.error || (job.cancelled ? 'Stopped. The rest will be offered next time.' : 'Finished'));
+    iphoneEl('stats').textContent = iphoneCounts(job);
+    iphoneEl('stop').style.display = job.running ? '' : 'none';
+    iphoneEl('stop').disabled = !!job.cancelled;
+    const close = iphoneEl('close');
     close.style.display = '';
     close.textContent = job.running ? 'Hide' : 'Close';
 
-    const log = document.getElementById('iphone-log');
+    const log = iphoneEl('log');
     const wasAtBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 8;
     const marks = { done: '✓', skipped: '—', failed: '✗' };
     log.replaceChildren(...(job.log || []).map(e => {
@@ -11116,10 +11175,6 @@ function showIphoneProgress(job) {
         return row;
     }));
     if (wasAtBottom) log.scrollTop = log.scrollHeight;
-
-    // Follow it closely while it runs
-    clearTimeout(iphoneUi.fast);
-    if (job.running) iphoneUi.fast = setTimeout(pollIphone, 1000);
 }
 
 async function iphoneAction(action, body) {
@@ -11131,25 +11186,42 @@ async function iphoneAction(action, body) {
         if (!res.ok) throw new Error(data.error || `Could not ${action}`);
         return data;
     } catch (err) {
-        showToast(err.message);
+        showToast(err.message, 'error', 6000);
         return null;
     }
 }
 
+// Upload > From iPhone
+function openIphoneImport() {
+    document.getElementById('upload-menu')?.classList.remove('active');
+    iphoneUi.manual = true;
+    iphoneUi.hiddenJob = null; // an import that was hidden shows again
+    showIphoneStatus(undefined, {});
+    iphoneEl('ask-text').textContent = 'Looking for an iPhone...';
+    pollIphone();
+}
+
 async function startIphoneImport() {
-    const btn = document.getElementById('iphone-import-btn');
-    btn.disabled = true;
-    const status = await iphoneAction('import', { id: iphoneUi.askingId });
-    btn.disabled = false;
-    if (!status) return closeIphoneModal();
-    iphoneUi.view = null;
+    iphoneUi.starting = true;
+    iphoneEl('import-btn').disabled = true;
+    const status = await iphoneAction('import', { id: iphoneUi.deviceId });
+    iphoneUi.starting = false;
+    if (!status) return pollIphone(); // shows how things stand now
+    if (iphoneUi.view) iphoneUi.shownJob = status.job?.startedAt ?? null;
     renderIphone(status);
 }
 
+async function rescanIphone() {
+    const id = iphoneUi.deviceId;
+    pollIphone();
+    const status = await iphoneAction('rescan', { id });
+    if (status && iphoneUi.view === 'status') renderIphone(status);
+}
+
 async function dismissIphoneImport() {
-    const id = iphoneUi.askingId;
+    const id = iphoneUi.deviceId;
     closeIphoneModal();
-    await iphoneAction('dismiss', { id });
+    if (id) await iphoneAction('dismiss', { id });
 }
 
 async function stopIphoneImport() {
@@ -11160,7 +11232,7 @@ async function stopIphoneImport() {
 function closeIphoneModal() {
     if (iphoneUi.view === 'progress') {
         // Closing a running import only hides it; a finished one is done with
-        if (document.getElementById('iphone-stop').style.display !== 'none') iphoneUi.hiddenJob = iphoneUi.shownJob;
+        if (iphoneEl('stop').style.display !== 'none') iphoneUi.hiddenJob = iphoneUi.shownJob;
         iphoneUi.shownJob = null;
         if (selectedServerUdn === LOCAL_SERVER_UDN) {
             const currentFolder = browsePath[browsePath.length - 1];
@@ -11168,11 +11240,12 @@ function closeIphoneModal() {
         }
     }
     iphoneUi.view = null;
-    iphoneUi.askingId = null;
-    document.getElementById('iphone-modal').style.display = 'none';
+    iphoneUi.manual = false;
+    iphoneUi.deviceId = null;
+    iphoneEl('modal').style.display = 'none';
 }
 
-iphoneUi.timer = setInterval(pollIphone, 5000);
+setInterval(() => { if (!iphoneUi.view) pollIphone(); }, 5000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) pollIphone(); });
 setTimeout(pollIphone, 2000);
 
