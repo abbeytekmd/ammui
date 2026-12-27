@@ -11214,7 +11214,7 @@ async function handleUpload(event) {
     const stemOf = p => p.slice(0, p.lastIndexOf('.'));
     const photoStems = new Set(eligible.map(pathOf).filter(p => imageExts.has(extOf(p))).map(stemOf));
     const isLiveVideo = f => videoExts.has(extOf(pathOf(f))) && photoStems.has(stemOf(pathOf(f)));
-    const photoDirs = new Map(); // stem -> month folder the server put the photo in
+    const filedPhotos = new Map(); // stem -> { dateDir, filedAs }: the month folder and name the server gave the photo
     eligible.sort((a, b) => isLiveVideo(a) - isLiveVideo(b));
 
     for (const file of eligible) {
@@ -11231,8 +11231,11 @@ async function handleUpload(event) {
             formData.append('relativePath', file.webkitRelativePath || file.name);
             if (isLiveVideo(file)) {
                 formData.append('livePhoto', '1');
-                const photoDir = photoDirs.get(stemOf(pathOf(file)));
-                if (photoDir) formData.append('photoDir', photoDir);
+                const photo = filedPhotos.get(stemOf(pathOf(file)));
+                if (photo) {
+                    formData.append('photoDir', photo.dateDir);
+                    if (photo.filedAs) formData.append('photoName', photo.filedAs);
+                }
             }
 
             // The browser reports a file it can't read (moved since it was picked, locked, or a
@@ -11257,7 +11260,7 @@ async function handleUpload(event) {
             // A proxy error page (e.g. 413 too large) isn't JSON
             const data = await res.json().catch(() => ({ error: `${res.status} ${res.statusText}` }));
             if (!res.ok) throw new Error(data.error || 'Upload failed');
-            if (data.dateDir && imageExts.has(extOf(pathOf(file)))) photoDirs.set(stemOf(pathOf(file)), data.dateDir);
+            if (data.dateDir && imageExts.has(extOf(pathOf(file)))) filedPhotos.set(stemOf(pathOf(file)), data);
 
             if (data.skipped) {
                 skipped++;

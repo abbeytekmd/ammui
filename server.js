@@ -86,6 +86,7 @@ import net from 'net';
 import crypto from 'crypto';
 import { xmlEscape } from './lib/upnp.js';
 import { writeZip } from './lib/zip-stream.js';
+import { placeFile } from './lib/place-file.js';
 import { splitShoppingLine } from './public/shopping-items.js';
 import { searchFoods, getFood, NutritionError, SOURCES as NUTRITION_SOURCES, SUPERMARKETS, findShoppingProduct, searchShoppingProducts, shoppingProductKey, shoppingItemKey } from './lib/nutrition.js';
 import { exec, execFile, execSync, spawn } from 'child_process';
@@ -5306,10 +5307,11 @@ app.post('/api/upload-local-file', upload.single('file'), async (req, res) => {
 
         if (isImage || isVideo) {
             // The browser says when a video's photo is in the same upload, and which month
-            // folder the photo went to
+            // folder the photo went to, under what name
             const photoDir = /^(\d{4}\/\d{2}|unknown-date)$/.test(req.body.photoDir || '') ? req.body.photoDir : null;
+            const photoName = req.body.photoName ? path.basename(String(req.body.photoName).replace(/\\/g, '/')) : null;
             const result = await fileLocalMedia(req.file.path, filename, {
-                hintSegments: relativePath.split(/[/\\]/).reverse(), livePhoto: req.body.livePhoto === '1', photoDir,
+                hintSegments: relativePath.split(/[/\\]/).reverse(), livePhoto: req.body.livePhoto === '1', photoDir, photoName,
             });
             return res.json({ success: true, filename, ...result });
 
@@ -5329,11 +5331,12 @@ app.post('/api/upload-local-file', upload.single('file'), async (req, res) => {
 // Files a photo or video (a temp file) into the local library: pictures into local/pictures/YYYY/MM
 // by their date, videos the same under local/videos, except a Live Photo's video, which goes
 // beside its photo (`livePhoto`: its photo is in the same batch, `photoDir`: the month folder the
-// photo went to). detectPictureDate falls back to filename / folder-name dates when there's no
-// readable EXIF, which is what we want for phone/WhatsApp names. A file already there is skipped
-// (and the temp file removed). Answers { type, year, month, dateDir } or { skipped, dateDir }.
+// photo went to, `photoName`: the name it has there). detectPictureDate falls back to filename / folder-name dates when there's no
+// readable EXIF, which is what we want for phone/WhatsApp names. The same file already there is
+// skipped (and the temp file removed); a different one of that name is kept too, as name_1 (see
+// lib/place-file.js). Answers { type, year, month, dateDir, filedAs } or { skipped, dateDir, filedAs }.
 // `keepSource`: tempPath is someone's own file (File Sync), copied in and left where it is.
-async function fileLocalMedia(tempPath, filename, { hintSegments, livePhoto = false, photoDir = null, keepSource = false } = {}) {
+async function fileLocalMedia(tempPath, filename, { hintSegments, livePhoto = false, photoDir = null, photoName = null, keepSource = false } = {}) {
     const localDir = path.join(__dirname, 'local');
     const isVideo = VIDEO_EXTS.has(path.extname(filename).toLowerCase());
     const detected = await detectPictureDate(tempPath, { hintFilename: filename, hintSegments, useBirthtime: false });
@@ -5343,16 +5346,20 @@ async function fileLocalMedia(tempPath, filename, { hintSegments, livePhoto = fa
     const finalDir = path.join(localDir, isVideo && !live ? 'videos' : 'pictures', dateDir);
     if (!fs.existsSync(finalDir)) fs.mkdirSync(finalDir, { recursive: true });
 
-    const finalPath = path.join(finalDir, filename);
-    if (fs.existsSync(finalPath)) {
+    // A Live Photo's video takes its photo's name, which is how the two are paired
+    const ext = path.extname(filename);
+    const wanted = live && photoName ? `${path.basename(photoName, path.extname(photoName))}${ext}` : filename;
+    // One whose photo came earlier may be the clip of a photo that was renamed: it can join any that has none
+    const joins = f => live && !livePhoto && IMAGE_EXTS.has(path.extname(f).toLowerCase());
+    const { name: filedAs, skipped } = await placeFile(tempPath, finalDir, wanted,
+        dest => keepSource ? copyKeepingTimes(tempPath, dest) : fs.renameSync(tempPath, dest), { joins });
+    if (skipped) {
         if (!keepSource) fs.unlinkSync(tempPath);
-        return { skipped: true, dateDir };
+        return { skipped: true, dateDir, filedAs };
     }
-
-    if (keepSource) await copyKeepingTimes(tempPath, finalPath);
-    else fs.renameSync(tempPath, finalPath);
+    if (filedAs !== filename) console.log(`[UPLOAD] ${filename} filed as ${filedAs}`);
     if (live) console.log(`[UPLOAD] Live Photo video ${filename} filed beside its photo`);
-    return { type: live ? 'live' : isVideo ? 'video' : 'image', year: detected?.year, month: detected?.month, dateDir };
+    return { type: live ? 'live' : isVideo ? 'video' : 'image', year: detected?.year, month: detected?.month, dateDir, filedAs };
 }
 
 // Files a music track into local/music/<Artist>/<Album>/<Title>.<ext> from its tags (the file
