@@ -7714,6 +7714,15 @@ app.post('/api/smart-home/plugs/:id/scene', async (req, res) => {
     }
 });
 
+// What a metered plug has used, by hour, day and month, as recorded by the plug itself
+app.get('/api/smart-home/plugs/:id/energy', async (req, res) => {
+    try {
+        res.json({ energy: await smartHome.getEnergy(req.params.id) });
+    } catch (err) {
+        smartHomeError(res, err);
+    }
+});
+
 // Timers kept on the device itself: a countdown and daily/weekly schedules (see lib/smart-home/index.js)
 app.get('/api/smart-home/plugs/:id/timers', async (req, res) => {
     try {

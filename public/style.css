@@ -11189,6 +11189,30 @@ input:checked+.slider:before {
     color: var(--text-muted);
 }
 
+/* A metered plug's reading, which opens its energy history */
+.plug-power {
+    margin: -0.4rem;
+    padding: 0.4rem;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-decoration: underline dotted;
+    text-underline-offset: 0.2em;
+    cursor: pointer;
+}
+
+.plug-power:hover {
+    color: var(--text);
+}
+
+.plug-energy {
+    --energy-colour: var(--primary);
+    display: flex;
+    flex-direction: column;
+    gap: 1.75rem;
+}
+
 .plug-card-outlets {
     display: flex;
     flex-direction: column;

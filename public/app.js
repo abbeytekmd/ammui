@@ -14444,7 +14444,10 @@ function plugProblem(p) {
 function plugStatusLine(p) {
     const problem = plugProblem(p);
     if (problem) return escapeHtml(problem);
-    const power = p.outlets.length === 1 && typeof p.outlets[0].power === 'number' ? ` · ${Math.round(p.outlets[0].power * 10) / 10} W` : '';
+    const watts = p.outlets.length === 1 && typeof p.outlets[0].power === 'number' ? `${Math.round(p.outlets[0].power * 10) / 10} W` : '';
+    const power = !watts ? '' : !p.hasEnergy ? ` · ${watts}`
+        : ` · <button type="button" class="plug-power" onclick="openPlugEnergy(${smartHomePlugs.indexOf(p)})"
+            title="Energy history" aria-label="${watts}. Energy history for ${escapeHtml(p.name)}">${watts}</button>`;
     const units = p.members?.length ? ` · ${p.members.length + 1} units` : '';
     return `${escapeHtml(p.brand)}${units}${power}`;
 }
@@ -15066,14 +15069,16 @@ const shortDate = date => new Date(`${date}T12:00:00`).toLocaleDateString([], { 
 // Percentage change from a year earlier, or null when there's nothing to compare with
 const yearChange = m => m.lastYear?.kwh ? Math.round((m.kwh / m.lastYear.kwh - 1) * 100) : null;
 
-// One bar per day on a kWh scale. label(d, i) gives the text under each bar; dense squeezes a month's worth in.
-function energyDailyPlot(f, days, ariaLabel, label, dense = false) {
+const dayTitle = d => `${new Date(`${d.date}T12:00:00`).toLocaleDateString([], { weekday: 'short' })} ${shortDate(d.date)}`;
+
+// One bar per day (or other period, given its title) on a kWh scale. label(d, i) gives the text under each bar;
+// dense squeezes a month's worth in.
+function energyDailyPlot(f, days, ariaLabel, label, dense = false, title = dayTitle) {
     const cost = pence => f.hasCost ? ` · ${pounds(pence)}` : '';
     const scale = niceScale(Math.max(...days.map(d => d.kwh), 0));
     const ticks = Array.from({ length: Math.round(scale.max / scale.step) + 1 }, (_, i) => scale.max - i * scale.step);
     const bars = days.map((d, i) => {
-        const day = new Date(`${d.date}T12:00:00`).toLocaleDateString([], { weekday: 'short' });
-        return `<div class="energy-day" title="${day} ${shortDate(d.date)}: ${kwhText(d.kwh)}${cost(d.pence)}">
+        return `<div class="energy-day" title="${title(d)}: ${kwhText(d.kwh)}${cost(d.pence)}">
             <div class="energy-day-bar"><span style="height:${d.kwh ? Math.max(1, (d.kwh / scale.max) * 100) : 0}%"></span></div>
             <div class="energy-day-label">${label(d, i)}</div></div>`;
     }).join('');
@@ -15412,6 +15417,63 @@ function plugCard(p) {
             </div>` : ''}
             ${p.needsLogin ? '<button type="button" class="btn-control btn-small" onclick="openPlugSettings()">Set TP-Link Login</button>' : ''}
         </div>`;
+}
+
+// Energy history: clicking a plug's power reading shows what it has used today, over the last 30 days
+// and over the last 12 months, from the totals the plug keeps itself.
+let plugEnergy = null; // { plug, energy, error }
+
+async function openPlugEnergy(i) {
+    const plug = smartHomePlugs[i];
+    if (!plug) return;
+    const state = plugEnergy = { plug, energy: null, error: null };
+    document.getElementById('plug-energy-name').textContent = plug.name;
+    document.getElementById('plug-energy-modal').style.display = 'flex';
+    renderPlugEnergy();
+    try {
+        const res = await fetch(`/api/smart-home/plugs/${encodeURIComponent(plug.id)}/energy`);
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || res.statusText);
+        state.energy = data.energy;
+    } catch (err) {
+        state.error = err.message;
+    }
+    if (plugEnergy === state) renderPlugEnergy();
+}
+
+function closePlugEnergy() {
+    document.getElementById('plug-energy-modal').style.display = 'none';
+    plugEnergy = null;
+}
+
+function renderPlugEnergy() {
+    const body = document.getElementById('plug-energy-body');
+    const { energy, error } = plugEnergy;
+    const message = error ? `Couldn't read the energy history: ${escapeHtml(error)}`
+        : !energy ? 'Reading the energy history...'
+            : ![...energy.days, ...energy.months].some(p => p.kwh > 0) ? 'This plug has no energy history yet.' : '';
+    if (message) {
+        body.innerHTML = `<div class="smarthome-status">${message}</div>`;
+        return;
+    }
+    const { hours, days, months } = energy;
+    const f = { hasCost: false };
+    const sum = periods => ({ kwh: periods.reduce((s, p) => s + p.kwh, 0) });
+    const hourText = h => `${String(h).padStart(2, '0')}:00`;
+    const pane = (title, total, plot) => `
+        <div class="energy-pane">
+            <div class="energy-pane-title">${title}</div>
+            ${energyFigures(f, total)}
+            ${plot}
+        </div>`;
+    body.innerHTML =
+        pane('Today', days[days.length - 1], hours ? energyDailyPlot(f, hours, 'Use per hour today',
+            h => h.hour % 6 ? '' : hourText(h.hour), true, h => `${hourText(h.hour)} – ${hourText((h.hour + 1) % 24)}`) : '')
+        + pane('Last 30 days', sum(days), energyDailyPlot(f, days, 'Use per day over the last 30 days',
+            // Every 7th day labelled, counting back from today
+            (d, i) => (days.length - 1 - i) % 7 ? '' : +d.date.slice(8), true))
+        + pane('Last 12 months', sum(months), energyDailyPlot(f, months, 'Use per month over the last 12 months',
+            m => monthName(m.month, 'short').slice(0, 3), true, m => `${monthName(m.month)} ${m.month.slice(0, 4)}`));
 }
 
 // A plug with Confirm ticked in its settings asks before it's switched, dimmed or its scene changed

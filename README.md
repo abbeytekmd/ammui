@@ -397,6 +397,8 @@ Press the glowing **Voice** button at the right-hand end of the music browser's 
 
 The **Controls** tab shows a card for each smart plug and set of Twinkly lights on your network, with a button to switch it on and off. Plugs that measure power (such as the Tapo P110 and TP11) also show how much they're drawing, and Twinkly lights have a brightness slider. The cards refresh every 10 seconds while the tab is open, so a plug switched from its own app or button shows up here too.
 
+Click a plug's power reading to see its energy history: today hour by hour, the last 30 days and the last 12 months. The plug records this itself, so it includes times when the AMMUI server was off. Kasa plugs don't keep hourly figures, so they show only today's total.
+
 ### Supported plugs
 
 * **TP-Link Tapo** plugs (P100, P110, P115, TP11 and similar) on current firmware, which uses TP-Link's newest login (TPAP). Only single plugs for now, not Tapo power strips.
