@@ -11101,7 +11101,7 @@ function showIphoneStatus(d, status) {
     if (!d) {
         step = 0;
         text = status.problem || 'Plug the iPhone into the computer running AMMUI with a USB cable.';
-        if (!status.problem) hint = 'It shows here a few seconds after it\'s plugged in.';
+        if (!status.problem) hint = 'It shows here a few seconds after it\'s plugged in and unlocked.' + (status.platform === 'win32' ? ' If it doesn\'t, look for Apple iPhone under This PC in File Explorer on that computer: if it isn\'t there either, try another cable or USB port.' : '');
     } else if (!d.ready) {
         step = 1;
         text = 'Unlock the iPhone, then tap Trust or Allow if it asks, and enter its passcode.';
