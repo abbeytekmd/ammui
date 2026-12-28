@@ -5373,6 +5373,7 @@ function renderManageDevices() {
         if (device.isSonos || device.protocol === 'Sonos') return 'Sonos';
         if (device.isVirtual || device.udn === BROWSER_PLAYER_UDN) return 'Browser';
         if (device.isPeer) return 'Peer Link';
+        if (device.isServerAudio) return device.protocol;
         return 'DLNA';
     };
 
@@ -5434,7 +5435,7 @@ function renderManageDevices() {
             manageRendererList.innerHTML = '<div class="empty-state-mini">No players saved</div>';
         } else {
             // Group by protocol
-            const protocolOrder = ['Browser', 'DLNA', 'Sonos'];
+            const protocolOrder = ['Browser', 'Bluetooth', 'DLNA', 'Sonos', 'Server Audio'];
             const groups = {};
             for (const d of nonAirPlayRenderers) {
                 const proto = getProtocol(d);
@@ -5451,6 +5452,8 @@ function renderManageDevices() {
                 'DLNA': '📡',
                 'Sonos': '🎵',
                 'Browser': '🌐',
+                'Bluetooth': '🔵',
+                'Server Audio': '🔊',
             };
 
             manageRendererList.innerHTML = protocolOrder
@@ -5615,7 +5618,7 @@ function updateCardNowPlaying() {
             } else if (cardAlbumArt) {
                 cardAlbumArt.removeAttribute('src');
                 cardAlbumArt.style.display = 'none';
-                if (cardDefaultIcon) cardDefaultIcon.style.display = 'block';
+                if (cardDefaultIcon) cardDefaultIcon.style.display = 'flex';
                 const parent = cardAlbumArt.parentElement;
                 if (parent) parent.style.background = '';
             }
@@ -5628,7 +5631,7 @@ function updateCardNowPlaying() {
         const parent = cardAlbumArt.parentElement;
         if (parent) parent.style.background = '';
     }
-    if (cardDefaultIcon) cardDefaultIcon.style.display = 'block';
+    if (cardDefaultIcon) cardDefaultIcon.style.display = 'flex';
 }
 
 // ─── Lyrics ─────────────────────────────────────────────────────────────────
@@ -5957,6 +5960,14 @@ function getDeviceIcon(device, asServer, size = 32) {
                 <circle cx="12" cy="12" r="4"></circle>
                 <line x1="12" y1="8" x2="12" y2="8.01"></line>
                 <line x1="12" y1="16" x2="12" y2="16.01"></line>
+            </svg>
+        `;
+    }
+
+    if (device.isServerAudio && device.protocol === 'Bluetooth') {
+        return `
+            <svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="m7 7 10 10-5 5V2l5 5L7 17"></path>
             </svg>
         `;
     }

@@ -78,6 +78,7 @@ import { PeerListener, PeerConnections, PeerError, derivePeerKey, DEFAULT_PEER_P
 import { GAMES_SERVICE, GAMES_SERVICE_VERSION, SNAPSHOT_DAYS, KEEP_MS as PEER_GAMES_KEEP_MS, gamesServiceRouter, GameResultsSync } from './lib/peer-services/games.js';
 import { MEDIA_SERVICE, MEDIA_SERVICE_VERSION, ShareRules, libraryTagIndex, cleanLibraryPath, mediaServiceRouter, PeerMediaServer, mountPeerMediaRoutes } from './lib/peer-services/media.js';
 import AirPlayManager from './lib/airplay-manager.js';
+import ServerAudio from './lib/server-audio.js';
 import { normaliseFeedUrl, checkFeed, forgetFeed, getCalendarEvents } from './lib/calendar-feeds.js';
 import { getTickerHeadlines, getTickerStory, cleanFeedUrl, DEFAULT_TICKER_FEEDS } from './lib/news-ticker.js';
 import http from 'http';
@@ -114,7 +115,7 @@ const __dirname = path.dirname(__filename);
 // in the same directory as the executable, not inside the read-only snapshot.
 const baseDataDir = isPkg ? path.dirname(process.execPath) : __dirname;
 
-// Helper programs (ffmpeg.exe, ffprobe.exe, yt-dlp.exe, fpcalc.exe) can simply be dropped
+// Helper programs (ffmpeg.exe, ffprobe.exe, yt-dlp.exe, fpcalc.exe, mpv.exe) can simply be dropped
 // into the app folder. Windows finds a program in the *working* folder before the PATH, so
 // without this they'd work from the app folder but not from anything started elsewhere
 // (the video transcode runs inside cache/videos) — and yt-dlp, which runs ffmpeg itself.
@@ -190,6 +191,7 @@ app.use((req, res, next) => {
 // Store discovered devices
 let devices = new Map();
 let airplayManager = null;
+const serverAudio = new ServerAudio(devices, () => saveDevices()); // speakers connected to this machine
 
 function loadDevices() {
     try {
@@ -1463,6 +1465,7 @@ app.post('/api/discover', async (_req, res) => {
     // Search for specific targets as well
     SEARCH_TARGETS_SERVERS.forEach(t => ssdpClient.search(t));
     SEARCH_TARGETS_RENDERERS.forEach(t => ssdpClient.search(t));
+    serverAudio.scan();
 
     res.json({ success: true });
 });
@@ -1514,6 +1517,8 @@ function getRenderer(device) {
         }
         return rendererCache.get(BROWSER_PLAYER_UDN);
     }
+
+    if (device.isServerAudio) return serverAudio.getRenderer(device);
 
     if (device.isAirPlay || device.protocol === 'AirPlay') {
         if (airplayManager) {
@@ -1878,6 +1883,10 @@ const EXTERNAL_TOOLS = [
       usedFor: 'Identify with AcoustID (audio fingerprinting)',
       install: { win32: 'Download from https://acoustid.org/chromaprint and put fpcalc.exe on your PATH', other: 'sudo apt-get install libchromaprint-tools' },
       onFound: () => { fpcalcUnavailable = false; } },
+    { id: 'mpv', name: 'mpv', cmd: ['mpv', '--version'],
+      usedFor: 'Playing music on Bluetooth and wired speakers connected to the server',
+      install: { win32: 'winget install shinchiro.mpv, or put mpv.exe from https://mpv.io/installation in the AMMUI folder', other: 'sudo apt-get install mpv' },
+      onFound: () => { serverAudio.rescan(); } },
     { id: 'git', name: 'Git', cmd: ['git', '--version'],
       usedFor: 'Update & Restart (downloads new versions of the app)',
       install: { win32: 'winget install Git.Git', other: 'sudo apt-get install git' } },
@@ -2924,6 +2933,7 @@ app.delete('/api/devices/:udn', async (req, res) => {
     if (rendererCache.has(udn)) {
         rendererCache.delete(udn);
     }
+    await serverAudio.forget(udn);
 
     saveDevices();
 
@@ -8261,6 +8271,7 @@ function startServices() {
     injectLocalServer();
     localDlna.startAdvertising();
     airplayManager = new AirPlayManager(devices, saveDevices);
+    serverAudio.start();
     startSonosDiscovery();
     startSsdpDiscovery();
     scheduleS3Sync();

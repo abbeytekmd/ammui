@@ -4,12 +4,12 @@ rem ---------------------------------------------------------------------------
 rem AMMUI setup for Windows: a one-off bootstrap.
 rem
 rem Double-click this file. It installs anything missing (winget, Node.js, Git and
-rem the optional ffmpeg, yt-dlp and fpcalc helpers), fetches the latest AMMUI code
+rem the optional ffmpeg, yt-dlp, fpcalc and mpv helpers), fetches the latest AMMUI code
 rem from GitHub, installs its packages, adds shortcuts and starts the server.
 rem
 rem Usage:  ammui-setup.cmd [install folder]   (default: %USERPROFILE%\ammui)
 rem
-rem Environment switches: AMMUI_NO_EXTRAS=1 skips ffmpeg/yt-dlp/fpcalc,
+rem Environment switches: AMMUI_NO_EXTRAS=1 skips ffmpeg/yt-dlp/fpcalc/mpv,
 rem AMMUI_NO_RUN=1 sets everything up without starting the server,
 rem AMMUI_NO_STARTUP=1 does not start AMMUI when Windows starts.
 rem
@@ -264,7 +264,7 @@ function Test-Helper($exe) { (Test-Path (Join-Path $InstallDir $exe)) -or (Test-
 
 function Install-Helpers {
     if ($env:AMMUI_NO_EXTRAS -eq '1') { return }
-    Step 'Checking optional helpers (ffmpeg, yt-dlp, fpcalc)'
+    Step 'Checking optional helpers (ffmpeg, yt-dlp, fpcalc, mpv)'
 
     try {
         if ((Test-Helper 'ffmpeg.exe') -and (Test-Helper 'ffprobe.exe')) { Info 'ffmpeg found.' }
@@ -310,6 +310,24 @@ function Install-Helpers {
             Info 'fpcalc installed.'
         }
     } catch { Warn "fpcalc could not be installed ($($_.Exception.Message)). 'Identify with AcoustID' will be unavailable." }
+
+    try {
+        if (Test-Helper 'mpv.exe') { Info 'mpv found.' }
+        else {
+            $arch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'aarch64' } else { 'x86_64' }
+            $rel = Invoke-RestMethod -Uri 'https://api.github.com/repos/mpv-player/mpv/releases/latest' -UseBasicParsing -Headers @{ 'User-Agent' = 'ammui-setup' }
+            $asset = $rel.assets | Where-Object { $_.name -match "^mpv-.*-$arch-pc-windows-msvc\.zip$" } | Select-Object -First 1
+            if (-not $asset) { throw 'no Windows build in the latest mpv release' }
+            $tmp = New-TempDir
+            $zip = Join-Path $tmp 'mpv.zip'
+            Get-File $asset.browser_download_url $zip
+            Expand-Archive -Path $zip -DestinationPath $tmp -Force
+            $f = Get-ChildItem $tmp -Recurse -Filter 'mpv.exe' | Select-Object -First 1
+            Copy-Item $f.FullName (Join-Path $InstallDir 'mpv.exe') -Force
+            Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
+            Info 'mpv installed.'
+        }
+    } catch { Warn "mpv could not be installed ($($_.Exception.Message)). Bluetooth and wired speakers connected to this PC will be unavailable." }
 }
 
 # --- Icon, Settings > Apps entry and uninstaller -------------------------------

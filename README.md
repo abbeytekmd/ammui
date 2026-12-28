@@ -20,6 +20,7 @@ A web based home hub to manage and play your music, video and photo files. Send 
 
 * Maintain a local library of music, photos and videos.
 * Send to local players (Sonos and DLNA players. Some Airplay support)
+* Play on Bluetooth speakers paired with the server, or speakers wired to it, controlled from any device (see [Bluetooth and Wired Speakers](#bluetooth-and-wired-speakers)).
 * Send from other local DLNA servers (Subsonic, MiniDLNA/ReadyDLNA, etc.)
 * Display a slideshow of photos. Modes are: All, On this day, Favorites, Recent, Music (album art of playing track)
 * Tag photos with the people in them: teach it who's who from a few faces, then let it tag a whole folder. Recognition runs in your browser, so photos never leave your network (see [Face Tagging](#face-tagging)).
@@ -83,6 +84,7 @@ Anything already on the PC is left alone, so only what's missing gets installed.
 | **ffmpeg** (optional) | AirPlay, photo and video thumbnails, local playback of YouTube videos | `ffmpeg.exe` and `ffprobe.exe` in the AMMUI folder |
 | **yt-dlp** (optional) | Plays YouTube videos that have embedding disabled | `yt-dlp.exe` in the AMMUI folder |
 | **fpcalc** (Chromaprint, optional) | "Identify with AcoustID" | `fpcalc.exe` in the AMMUI folder |
+| **mpv** (optional) | Playing on [Bluetooth and wired speakers](#bluetooth-and-wired-speakers) connected to the PC | `mpv.exe` in the AMMUI folder |
 
 It also adds these shortcuts:
 
@@ -108,7 +110,7 @@ If something goes wrong the installer stops with a message in red and waits for 
 Run the installer from a command prompt to change what it does:
 
 * Install somewhere other than your user folder: `ammui-setup.cmd D:\ammui`
-* `set AMMUI_NO_EXTRAS=1` first to skip ffmpeg, yt-dlp and fpcalc.
+* `set AMMUI_NO_EXTRAS=1` first to skip ffmpeg, yt-dlp, fpcalc and mpv.
 * `set AMMUI_NO_STARTUP=1` first so AMMUI doesn't start when you sign in to Windows.
 * `set AMMUI_NO_RUN=1` first to set everything up without starting the server.
 * Or run it straight from a PowerShell window without saving the file: `irm https://raw.githubusercontent.com/abbeytekmd/ammui/main/installer/ammui-setup.cmd | iex`
@@ -135,6 +137,7 @@ Like the Windows installer it's a one-off, and running it again updates AMMUI an
 | **ffmpeg** (optional) | AirPlay, photo and video thumbnails, local playback of YouTube videos | Your package manager, or a static build in the AMMUI folder |
 | **yt-dlp** (optional) | Plays YouTube videos that have embedding disabled | `yt-dlp` in the AMMUI folder (distribution packages are usually too old) |
 | **fpcalc** (Chromaprint, optional) | "Identify with AcoustID" | Your package manager, or the Chromaprint build in the AMMUI folder (x86-64 only) |
+| **mpv** (optional) | Playing on [Bluetooth and wired speakers](#bluetooth-and-wired-speakers) connected to the computer | Your package manager |
 
 It also adds:
 
@@ -151,7 +154,7 @@ If a firewall (ufw or firewalld) is running, allow TCP ports 80 and 443 (or the 
 #### Options
 
 * Install somewhere other than `~/ammui`: `bash ammui-setup.sh /srv/ammui` (or `curl ... | bash -s -- /srv/ammui`).
-* `AMMUI_NO_EXTRAS=1` skips ffmpeg, yt-dlp and fpcalc.
+* `AMMUI_NO_EXTRAS=1` skips ffmpeg, yt-dlp, fpcalc and mpv.
 * `AMMUI_NO_STARTUP=1` doesn't add the service or the login entry (and removes them if an earlier run added them); the installer then runs AMMUI in the terminal until you press Ctrl+C.
 * `AMMUI_NO_RUN=1` sets everything up without starting the server.
 
@@ -198,6 +201,12 @@ AMMUI can be installed by hand on any system that runs Node.js.
     sudo apt-get install yt-dlp
     ```
     or on Windows download `yt-dlp.exe` and put it on your PATH. ffmpeg (step 3) is also required for this: the video is copied and the audio re-encoded to AAC on the fly, as YouTube's Opus audio could drop out partway through playback.
+
+6. Install [mpv](https://mpv.io/installation/) to play on [Bluetooth and wired speakers](#bluetooth-and-wired-speakers) connected to the server.
+    ```bash
+    sudo apt-get install mpv
+    ```
+    or on Windows put `mpv.exe` in the AMMUI folder.
 
 #### Usage
 
@@ -322,6 +331,36 @@ Good to know:
 * Download buttons on music and photos from other servers to add a copy to the local server.
 * Back up all local music, photo and video files, and everything else (meals, tags, settings...), to S3 compatible storage (I use Wasabi), and restore any of it from there, such as onto a new machine (see [Backup and restore](#backup-and-restore)).
 * Several AMMUI servers can run on the same network and see each other's libraries. Give each one a different name (Server Settings → General).
+
+## Bluetooth and Wired Speakers
+
+AMMUI can play through the server's own audio outputs, so a Bluetooth speaker paired with the server becomes a player like any other: pick it in the list of players and control it from any device. No browser needs to stay open. It needs `mpv` on the server, which the installers add (*Settings → Tools* shows whether it's found).
+
+1. Pair the speaker with the **server** in its operating system's Bluetooth settings. AMMUI doesn't do the pairing.
+2. Within half a minute of connecting, the speaker appears under *Settings → Players → Bluetooth* and in the list of players. **Seek** looks for it straight away.
+
+The server's other outputs (USB speakers, HDMI, headphone socket) are listed under *Settings → Players → Server Audio*. They start switched off, as a PC can have a lot of them; choose **Enable Everywhere** to use one.
+
+* If a speaker is switched off or goes out of range, its player shows as offline and keeps its place in the playlist. Reconnect the speaker, then press Play to carry on.
+* The playlist is kept in memory, so restarting the server clears it.
+* Each speaker has its own playlist; they can't be grouped to play in step.
+* To use a speaker paired with the tablet or phone you're looking at, choose the **Direct in the Browser** player instead.
+
+### Linux servers without a desktop
+
+Bluetooth sound goes through PipeWire (or PulseAudio), which runs for a logged-in user. AMMUI finds it when it belongs to the user AMMUI runs as, but on a machine nobody logs in to it has to be told to run:
+
+1. Install PipeWire and its Bluetooth support: `sudo apt-get install pipewire pipewire-pulse wireplumber libspa-0.2-bluetooth`
+2. Keep that user's services running without a login: `sudo loginctl enable-linger $USER`
+3. WirePlumber (0.5 or newer) leaves Bluetooth alone unless someone is logged in at the screen. To change that, save this as `~/.config/wireplumber/wireplumber.conf.d/bluetooth-headless.conf`:
+    ```
+    wireplumber.profiles = {
+      main = {
+        monitor.bluez.seat-monitoring = disabled
+      }
+    }
+    ```
+4. Restart the machine, then pair the speaker with `bluetoothctl` (`scan on`, then `pair`, `trust` and `connect` with its address).
 
 ## Peer Link
 
@@ -773,6 +812,7 @@ This describes what happens behind the Video button (see [Music Videos](#music-v
 *   **node-ssdp** - UPnP/DLNA discovery
 *   **sonos** - Sonos device support
 *   **node-forge** - HTTPS certificate generation
+*   **mpv** (optional, separate program) - Playing on speakers connected to the server
 *   **Vanilla JS & CSS3** - Frontend interface
 
 ## Tested with

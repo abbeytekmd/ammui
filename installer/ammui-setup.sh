@@ -2,15 +2,15 @@
 # ---------------------------------------------------------------------------
 # AMMUI setup for Linux: a one-off bootstrap.
 #
-# It installs anything missing (Node.js, Git and the optional ffmpeg, yt-dlp and
-# fpcalc helpers), fetches the latest AMMUI code from GitHub, installs its
+# It installs anything missing (Node.js, Git and the optional ffmpeg, yt-dlp,
+# fpcalc and mpv helpers), fetches the latest AMMUI code from GitHub, installs its
 # packages, adds menu entries and a system service that starts AMMUI with the computer, sets
 # the browser to open when you log in, and starts the server.
 #
 # Usage:  bash ammui-setup.sh [install folder]   (default: ~/ammui)
 #    or:  curl -fsSL https://raw.githubusercontent.com/abbeytekmd/ammui/main/installer/ammui-setup.sh | bash
 #
-# Environment switches: AMMUI_NO_EXTRAS=1 skips ffmpeg/yt-dlp/fpcalc,
+# Environment switches: AMMUI_NO_EXTRAS=1 skips ffmpeg/yt-dlp/fpcalc/mpv,
 # AMMUI_NO_RUN=1 sets everything up without starting the server,
 # AMMUI_NO_STARTUP=1 adds no service or login entry (AMMUI then runs only when started).
 #
@@ -133,6 +133,7 @@ pkg_names() {   # pkg_names tool
         fpcalc:dnf|fpcalc:yum) echo chromaprint-tools ;;
         fpcalc:pacman)      echo chromaprint ;;
         fpcalc:zypper)      echo chromaprint-fpcalc ;;
+        mpv:*)              echo mpv ;;
         certutil:apt)       echo libnss3-tools ;;
         certutil:dnf|certutil:yum) echo nss-tools ;;
         certutil:pacman)    echo nss ;;
@@ -264,7 +265,7 @@ have_helper() { [ -x "$INSTALL_DIR/$1" ] || have "$1"; }
 
 install_helpers() {
     [ "${AMMUI_NO_EXTRAS:-}" = 1 ] && return
-    step 'Checking optional helpers (ffmpeg, yt-dlp, fpcalc)'
+    step 'Checking optional helpers (ffmpeg, yt-dlp, fpcalc, mpv)'
     local arch; arch="$(uname -m)"
 
     if have_helper ffmpeg && have_helper ffprobe; then info 'ffmpeg found.'
@@ -321,6 +322,14 @@ install_helpers() {
         fi
         if have_helper fpcalc; then info 'fpcalc installed.'
         else warn "fpcalc could not be installed. 'Identify with AcoustID' will be unavailable."; fi
+    fi
+
+    if have_helper mpv; then info 'mpv found.'
+    else
+        # shellcheck disable=SC2046
+        pkg_install $(pkg_names mpv); hash -r
+        if have_helper mpv; then info 'mpv installed.'
+        else warn 'mpv could not be installed. Bluetooth and wired speakers connected to this computer will be unavailable.'; fi
     fi
 }
 
@@ -737,7 +746,7 @@ fi
 cd /
 rm -rf -- "$APP_DATA_DIR"   # Node.js (if installed by setup), icon, kiosk profile and this script
 
-msg='AMMUI has been removed. Git and any system packages (ffmpeg, Chromaprint) were left installed.'
+msg='AMMUI has been removed. Git and any system packages (ffmpeg, Chromaprint, mpv) were left installed.'
 [ -n "$kept" ] && msg="$msg
 $kept"
 finish "$msg"
