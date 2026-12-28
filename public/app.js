@@ -4752,7 +4752,7 @@ let settingsReturnView = null; // the view Settings was opened from, shown again
 const SETTINGS_TAB_HOOKS = {
     airplay: { enter: () => startAirPlayScan(), leave: () => stopAirPlayScan() },
     slideshow: { enter: () => renderSlideshowFolders() }, // server names may have turned up since
-    tools: { enter: () => loadToolsStatus() },
+    tools: { enter: () => loadToolsStatus(), leave: () => clearTimeout(toolInstallTimer) },
     startup: { enter: () => loadStartupSettings() },
     filesync: { enter: () => loadFileSync(), leave: () => clearTimeout(fileSyncTimer) },
     smarthome: { enter: () => loadPlugSettings() },
@@ -5335,7 +5335,10 @@ function cancelFileSync() {
 }
 
 // Settings → Tools: which external programs (ffmpeg, yt-dlp, ...) the server can run.
+let toolInstallTimer = null;
+
 async function loadToolsStatus() {
+    clearTimeout(toolInstallTimer);
     const list = document.getElementById('tools-list');
     const status = document.getElementById('tools-status-text');
     if (!list) return;
@@ -5343,7 +5346,8 @@ async function loadToolsStatus() {
     try {
         const res = await fetch('/api/tools/status');
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const { tools } = await res.json();
+        const { tools, installing } = await res.json();
+        const busy = !!installing?.running;
         list.innerHTML = tools.map(t => `
             <li class="tools-item ${t.found ? 'found' : 'missing'}">
                 <div class="tools-item-head">
@@ -5354,14 +5358,55 @@ async function loadToolsStatus() {
                 <div class="tools-item-use">${escapeHtml(t.usedFor)}</div>
                 ${t.launches ? `<div class="tools-item-path">Runs: <code>${escapeHtml(t.launches)}</code></div>` : ''}
                 ${!t.launches && t.shellPaths?.length ? `<div class="tools-item-path">Found by the system at <code>${escapeHtml(t.shellPaths[0])}</code>, but the app can't launch it from there${t.error ? ` (${escapeHtml(t.error)})` : ''}.</div>` : ''}
-                ${t.found ? '' : `<div class="tools-item-install">To install: <code>${escapeHtml(t.install)}</code></div>`}
+                ${t.found ? '' : `<div class="tools-item-install">${t.canInstall ? `
+                    <button class="btn-control primary" data-tool-install="${t.id}" onclick="installTool('${t.id}')" ${busy ? 'disabled' : ''}>${busy && installing.id === t.id ? 'Installing...' : 'Install'}</button>
+                    <span>or on the server: <code>${escapeHtml(t.install)}</code></span>` : `To install: <code>${escapeHtml(t.install)}</code>`}</div>
+                    <div class="tools-item-progress${installing?.id === t.id && installing.error ? ' failed' : ''}" id="tool-progress-${t.id}">${installing?.id === t.id ? escapeHtml(installing.error || (busy ? installing.message : '')) : ''}</div>`}
             </li>`).join('');
         const missing = tools.filter(t => !t.found).length;
         if (status) status.textContent = missing ? `${missing} of ${tools.length} not found` : 'All found';
+        if (busy) followToolInstall();
     } catch (err) {
         list.innerHTML = '';
         if (status) status.textContent = `Couldn't check: ${err.message}`;
     }
+}
+
+// Has the server install one of its missing programs, as the installer would
+async function installTool(id) {
+    document.querySelectorAll('[data-tool-install]').forEach(b => { b.disabled = true; });
+    const button = document.querySelector(`[data-tool-install="${id}"]`);
+    if (button) button.textContent = 'Installing...';
+    try {
+        const res = await fetch(`/api/tools/${encodeURIComponent(id)}/install`, { method: 'POST' });
+        if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `HTTP ${res.status}`);
+        followToolInstall();
+    } catch (err) {
+        showToast(`Couldn't install it: ${err.message}`, 'error', 5000);
+        loadToolsStatus();
+    }
+}
+
+// Shows how an install is getting on while the Tools page is open, then checks the programs again
+function followToolInstall() {
+    clearTimeout(toolInstallTimer);
+    toolInstallTimer = setTimeout(async () => {
+        if (!settingsTabOpen('tools')) return; // picked up again when it's next shown
+        try {
+            const res = await fetch('/api/tools/install');
+            const job = res.ok ? await res.json() : null;
+            if (job && !job.running) {
+                if (!job.error) showToast(`${job.name} is installed`, 'success', 3000);
+                return loadToolsStatus();
+            }
+            const line = job && document.getElementById(`tool-progress-${job.id}`);
+            if (line) {
+                line.classList.remove('failed');
+                line.textContent = job.message;
+            }
+        } catch { /* the server may be busy: try again */ }
+        followToolInstall();
+    }, 1000);
 }
 
 function renderManageDevices() {

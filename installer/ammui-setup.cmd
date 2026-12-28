@@ -11,7 +11,9 @@ rem Usage:  ammui-setup.cmd [install folder]   (default: %USERPROFILE%\ammui)
 rem
 rem Environment switches: AMMUI_NO_EXTRAS=1 skips ffmpeg/yt-dlp/fpcalc/mpv,
 rem AMMUI_NO_RUN=1 sets everything up without starting the server,
-rem AMMUI_NO_STARTUP=1 does not start AMMUI when Windows starts.
+rem AMMUI_NO_STARTUP=1 does not start AMMUI when Windows starts,
+rem AMMUI_HELPER=name only installs that helper (ffmpeg, yt-dlp, fpcalc, mpv or git) into an
+rem existing copy: what the Install buttons in Settings > Tools run.
 rem
 rem This file is both a batch file and a PowerShell script: cmd runs this
 rem header, which hands the whole file to PowerShell, where the header is just
@@ -41,7 +43,7 @@ $AppDataDir = Join-Path $env:LOCALAPPDATA 'AMMUI'
 $AppIcon    = Join-Path $AppDataDir 'ammui.ico'
 $UninstallKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\AMMUI'
 
-$Host.UI.RawUI.WindowTitle = 'AMMUI setup'
+if (-not $env:AMMUI_HELPER) { $Host.UI.RawUI.WindowTitle = 'AMMUI setup' }
 
 function Step($msg)  { Write-Host ''; Write-Host "==> $msg" -ForegroundColor Cyan }
 function Info($msg)  { Write-Host "    $msg" }
@@ -197,7 +199,7 @@ function Install-Git {
     }
     try { Install-GitFromExe } catch { Warn "Downloading Git failed: $($_.Exception.Message)" }
     if (Test-Command 'git') { Info "$(& git --version) ready."; return $true }
-    Warn 'Git could not be installed; the code will be downloaded as a zip file instead.'
+    Warn 'Git could not be installed.'
     return $false
 }
 
@@ -262,10 +264,7 @@ function Install-Packages {
 
 function Test-Helper($exe) { (Test-Path (Join-Path $InstallDir $exe)) -or (Test-Command $exe) }
 
-function Install-Helpers {
-    if ($env:AMMUI_NO_EXTRAS -eq '1') { return }
-    Step 'Checking optional helpers (ffmpeg, yt-dlp, fpcalc, mpv)'
-
+function Install-Ffmpeg {
     try {
         if ((Test-Helper 'ffmpeg.exe') -and (Test-Helper 'ffprobe.exe')) { Info 'ffmpeg found.' }
         else {
@@ -281,7 +280,9 @@ function Install-Helpers {
             Info 'ffmpeg installed.'
         }
     } catch { Warn "ffmpeg could not be installed ($($_.Exception.Message)). AirPlay, thumbnails and local video playback need it." }
+}
 
+function Install-YtDlp {
     try {
         $local = Join-Path $InstallDir 'yt-dlp.exe'
         if (Test-Path $local) {
@@ -293,7 +294,9 @@ function Install-Helpers {
             Info 'yt-dlp installed.'
         }
     } catch { Warn "yt-dlp could not be installed ($($_.Exception.Message)). Videos with embedding disabled will open on youtube.com." }
+}
 
+function Install-Fpcalc {
     try {
         if (Test-Helper 'fpcalc.exe') { Info 'fpcalc found.' }
         else {
@@ -310,7 +313,9 @@ function Install-Helpers {
             Info 'fpcalc installed.'
         }
     } catch { Warn "fpcalc could not be installed ($($_.Exception.Message)). 'Identify with AcoustID' will be unavailable." }
+}
 
+function Install-Mpv {
     try {
         if (Test-Helper 'mpv.exe') { Info 'mpv found.' }
         else {
@@ -328,6 +333,28 @@ function Install-Helpers {
             Info 'mpv installed.'
         }
     } catch { Warn "mpv could not be installed ($($_.Exception.Message)). Bluetooth and wired speakers connected to this PC will be unavailable." }
+}
+
+function Install-Helpers {
+    if ($env:AMMUI_NO_EXTRAS -eq '1') { return }
+    Step 'Checking optional helpers (ffmpeg, yt-dlp, fpcalc, mpv)'
+    Install-Ffmpeg
+    Install-YtDlp
+    Install-Fpcalc
+    Install-Mpv
+}
+
+# Just the one named by AMMUI_HELPER, for the server's Settings > Tools page. True if it's there afterwards.
+function Install-OneHelper($name) {
+    switch ($name) {
+        'ffmpeg' { Install-Ffmpeg; return (Test-Helper 'ffmpeg.exe') -and (Test-Helper 'ffprobe.exe') }
+        'yt-dlp' { Install-YtDlp; return Test-Helper 'yt-dlp.exe' }
+        'fpcalc' { Install-Fpcalc; return Test-Helper 'fpcalc.exe' }
+        'mpv'    { Install-Mpv; return Test-Helper 'mpv.exe' }
+        'git'    { return Install-Git }
+    }
+    Warn "There is no helper called $name."
+    return $false
 }
 
 # --- Icon, Settings > Apps entry and uninstaller -------------------------------
@@ -745,6 +772,8 @@ function Start-Server {
 }
 
 # --- Main --------------------------------------------------------------------
+
+if ($env:AMMUI_HELPER) { if (Install-OneHelper $env:AMMUI_HELPER) { exit 0 } else { exit 1 } }
 
 Write-Host 'AMMUI setup' -ForegroundColor Green
 Info "Install folder: $InstallDir"

@@ -5433,6 +5433,28 @@ p.subtitle {
     user-select: all;
 }
 
+.tools-item-install .btn-control {
+    display: inline-flex;
+    vertical-align: middle;
+    margin-right: 0.5rem;
+    padding: 0.35rem 0.9rem;
+}
+
+.tools-item-progress {
+    margin-top: 0.35rem;
+    color: var(--text-muted);
+    font-size: 0.8rem;
+    overflow-wrap: anywhere;
+}
+
+.tools-item-progress:empty {
+    display: none;
+}
+
+.tools-item-progress.failed {
+    color: #f87171;
+}
+
 .header-logo {
     width: 28px;
     height: 28px;

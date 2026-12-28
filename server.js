@@ -91,6 +91,7 @@ import { placeFile } from './lib/place-file.js';
 import { splitShoppingLine } from './public/shopping-items.js';
 import { searchFoods, getFood, NutritionError, SOURCES as NUTRITION_SOURCES, SUPERMARKETS, findShoppingProduct, searchShoppingProducts, shoppingProductKey, shoppingItemKey } from './lib/nutrition.js';
 import { exec, execFile, execSync, spawn } from 'child_process';
+import readline from 'readline';
 import nodemailer from 'nodemailer';
 import { PassThrough, Readable } from 'stream';
 import { promisify } from 'util';
@@ -1867,27 +1868,28 @@ execAsync('yt-dlp --version', { windowsHide: true }).catch(() => {
 // External programs the app shells out to, for the Settings → Tools page. Each is probed
 // fresh on request, and a successful probe clears the matching "unavailable" flag so a
 // program installed since startup is picked up without a restart.
+// `helper` is what the installer calls it, for those it can install (see startToolInstall).
 const EXTERNAL_TOOLS = [
-    { id: 'ffmpeg', name: 'FFmpeg', cmd: ['ffmpeg', '-version'],
+    { id: 'ffmpeg', name: 'FFmpeg', helper: 'ffmpeg', cmd: ['ffmpeg', '-version'],
       usedFor: 'Converting phone (HEVC) videos so browsers can play them, photo and video thumbnails, AirPlay streaming, and playing YouTube videos locally',
       install: { win32: 'winget install Gyan.FFmpeg', other: 'sudo apt-get install ffmpeg' },
       onFound: () => { ffmpegUnavailable = false; } },
-    { id: 'ffprobe', name: 'FFprobe', cmd: ['ffprobe', '-version'],
+    { id: 'ffprobe', name: 'FFprobe', helper: 'ffmpeg', cmd: ['ffprobe', '-version'],
       usedFor: 'Detecting which videos need converting before the browser can play them (installed with FFmpeg)',
       install: { win32: 'winget install Gyan.FFmpeg', other: 'sudo apt-get install ffmpeg' } },
-    { id: 'yt-dlp', name: 'yt-dlp', cmd: ['yt-dlp', '--version'],
+    { id: 'yt-dlp', name: 'yt-dlp', helper: 'yt-dlp', cmd: ['yt-dlp', '--version'],
       usedFor: 'Playing YouTube videos that have embedding disabled inside the app (also needs FFmpeg)',
       install: { win32: 'winget install yt-dlp.yt-dlp', other: 'sudo apt-get install yt-dlp' },
       onFound: () => { ytDlpUnavailable = false; } },
-    { id: 'fpcalc', name: 'fpcalc (Chromaprint)', cmd: ['fpcalc', '-version'],
+    { id: 'fpcalc', name: 'fpcalc (Chromaprint)', helper: 'fpcalc', cmd: ['fpcalc', '-version'],
       usedFor: 'Identify with AcoustID (audio fingerprinting)',
       install: { win32: 'Download from https://acoustid.org/chromaprint and put fpcalc.exe on your PATH', other: 'sudo apt-get install libchromaprint-tools' },
       onFound: () => { fpcalcUnavailable = false; } },
-    { id: 'mpv', name: 'mpv', cmd: ['mpv', '--version'],
+    { id: 'mpv', name: 'mpv', helper: 'mpv', cmd: ['mpv', '--version'],
       usedFor: 'Playing music on Bluetooth and wired speakers connected to the server',
       install: { win32: 'winget install shinchiro.mpv, or put mpv.exe from https://mpv.io/installation in the AMMUI folder', other: 'sudo apt-get install mpv' },
       onFound: () => { serverAudio.rescan(); } },
-    { id: 'git', name: 'Git', cmd: ['git', '--version'],
+    { id: 'git', name: 'Git', helper: 'git', cmd: ['git', '--version'],
       usedFor: 'Update & Restart (downloads new versions of the app)',
       install: { win32: 'winget install Git.Git', other: 'sudo apt-get install git' } },
     { id: 'npm', name: 'npm', cmd: ['npm', '--version'], shell: true,
@@ -1939,11 +1941,77 @@ app.get('/api/tools/status', async (_req, res) => {
         } catch (e) { error = e.code || e.message || ''; }
         return {
             id: tool.id, name: tool.name, usedFor: tool.usedFor, found, version, error, launches, shellPaths,
-            install: process.platform === 'win32' ? tool.install.win32 : tool.install.other
+            install: process.platform === 'win32' ? tool.install.win32 : tool.install.other,
+            canInstall: !!tool.helper && !!toolInstaller()
         };
     }));
-    res.json({ platform: process.platform, tools });
+    res.json({ platform: process.platform, tools, installing: toolInstall });
 });
+
+// The Install buttons on Settings → Tools run this copy's installer for the one program, so it's
+// installed exactly as a new setup would: into the app folder, or by the system's package manager.
+const TOOL_INSTALL_TIMEOUT_MS = 20 * 60 * 1000;
+let toolInstall = null; // the latest: { id, name, running, message, error }
+
+function toolInstaller() {
+    const file = path.join(__dirname, 'installer', process.platform === 'win32' ? 'ammui-setup.cmd' : 'ammui-setup.sh');
+    return !isPkg && ['win32', 'linux'].includes(process.platform) && fs.existsSync(file) ? file : null;
+}
+
+function startToolInstall(tool) {
+    const isWin = process.platform === 'win32';
+    const installer = toolInstaller();
+    const job = toolInstall = { id: tool.id, name: tool.name, running: true, message: 'Starting...', error: null };
+    const env = { ...process.env, AMMUI_HELPER: tool.helper, AMMUI_INSTALL_DIR: __dirname, AMMUI_SELF: installer };
+    // On Windows as the .cmd starts itself, without its pause at the end
+    const child = isWin
+        ? spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', 'iex ([IO.File]::ReadAllText($env:AMMUI_SELF))'],
+            { env, cwd: __dirname, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
+        : spawn('bash', [installer, __dirname], { env, cwd: __dirname, stdio: ['ignore', 'pipe', 'pipe'] });
+    console.log(`[TOOLS] Installing ${tool.name}...`);
+
+    let problem = '';
+    const onLine = line => {
+        const text = line.trim();
+        if (!text) return;
+        console.log(`[TOOLS] ${text}`);
+        job.message = text;
+        if (/^(WARNING|ERROR): /.test(text)) problem = text.replace(/^\w+: /, '');
+    };
+    for (const stream of [child.stdout, child.stderr]) readline.createInterface({ input: stream }).on('line', onLine);
+
+    const timer = setTimeout(() => { problem = 'It took too long, so it was stopped.'; child.kill(); }, TOOL_INSTALL_TIMEOUT_MS);
+    const finish = code => {
+        if (!job.running) return;
+        clearTimeout(timer);
+        // Git's installer adds itself to the PATH, but not to that of programs already running
+        if (isWin && tool.helper === 'git') {
+            const pathKey = Object.keys(process.env).find(k => k.toUpperCase() === 'PATH') || 'PATH';
+            const dirs = [process.env.ProgramFiles, process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Programs')]
+                .filter(Boolean).map(d => path.join(d, 'Git', 'cmd'));
+            const missing = dirs.filter(d => fs.existsSync(d) && !process.env[pathKey].split(path.delimiter).includes(d));
+            if (missing.length) process.env[pathKey] = [process.env[pathKey], ...missing].join(path.delimiter);
+        }
+        if (code !== 0) {
+            job.error = problem || `${tool.name} could not be installed.`;
+            if (!isWin) job.error += " If installing it needs a password, run the command shown on the server instead.";
+        }
+        job.running = false;
+        console.log(`[TOOLS] ${tool.name}: ${job.error || 'installed'}`);
+    };
+    child.once('error', err => { problem = err.message; finish(-1); });
+    child.once('close', finish);
+}
+
+app.post('/api/tools/:id/install', (req, res) => {
+    const tool = EXTERNAL_TOOLS.find(t => t.id === req.params.id);
+    if (!tool?.helper || !toolInstaller()) return res.status(400).json({ error: "That can't be installed from here" });
+    if (toolInstall?.running) return res.status(409).json({ error: `${toolInstall.name} is still being installed` });
+    startToolInstall(tool);
+    res.status(202).json(toolInstall);
+});
+
+app.get('/api/tools/install', (_req, res) => res.json(toolInstall));
 
 function runThumbTask(task) {
     return new Promise((resolve, reject) => {

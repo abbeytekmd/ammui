@@ -12,7 +12,9 @@
 #
 # Environment switches: AMMUI_NO_EXTRAS=1 skips ffmpeg/yt-dlp/fpcalc/mpv,
 # AMMUI_NO_RUN=1 sets everything up without starting the server,
-# AMMUI_NO_STARTUP=1 adds no service or login entry (AMMUI then runs only when started).
+# AMMUI_NO_STARTUP=1 adds no service or login entry (AMMUI then runs only when started),
+# AMMUI_HELPER=name only installs that helper (ffmpeg, yt-dlp, fpcalc, mpv or git) into an
+# existing copy: what the Install buttons in Settings > Tools run.
 #
 # Run it as the user who will log in and use AMMUI, not as root: the service runs as that user,
 # and the browser (if Settings > Startup sets one) opens when they log in to the desktop. It
@@ -71,11 +73,15 @@ IS_ROOT=0; [ "$(id -u)" -eq 0 ] && IS_ROOT=1
 
 as_root() {
     if [ "$IS_ROOT" -eq 1 ]; then "$@"
-    elif have sudo; then sudo "$@"
+    elif have sudo; then sudo ${AMMUI_HELPER:+-n} "$@"   # nobody to ask for a password when the server runs this
     else return 1; fi
 }
 
-can_be_root() { [ "$IS_ROOT" -eq 1 ] || have sudo; }
+can_be_root() {
+    [ "$IS_ROOT" -eq 1 ] && return 0
+    have sudo || return 1
+    [ -z "${AMMUI_HELPER:-}" ] || sudo -n true 2>/dev/null
+}
 
 # --- Downloads -------------------------------------------------------------------
 
@@ -209,7 +215,7 @@ install_git() {
     pkg_install $(pkg_names git)
     hash -r
     if have git; then info "$(git --version) ready."; return 0; fi
-    warn 'Git could not be installed; the code will be downloaded as a tar file instead.'
+    warn 'Git could not be installed.'
     return 1
 }
 
@@ -263,11 +269,8 @@ install_packages() {
 
 have_helper() { [ -x "$INSTALL_DIR/$1" ] || have "$1"; }
 
-install_helpers() {
-    [ "${AMMUI_NO_EXTRAS:-}" = 1 ] && return
-    step 'Checking optional helpers (ffmpeg, yt-dlp, fpcalc, mpv)'
+install_ffmpeg() {
     local arch; arch="$(uname -m)"
-
     if have_helper ffmpeg && have_helper ffprobe; then info 'ffmpeg found.'
     else
         # shellcheck disable=SC2046
@@ -288,7 +291,10 @@ install_helpers() {
         if have_helper ffmpeg; then info 'ffmpeg installed.'
         else warn 'ffmpeg could not be installed. AirPlay, thumbnails and local video playback need it.'; fi
     fi
+}
 
+install_ytdlp() {
+    local arch; arch="$(uname -m)"
     local ytdlp="$INSTALL_DIR/yt-dlp"
     if [ -x "$ytdlp" ]; then
         # YouTube changes often; an out of date yt-dlp stops working.
@@ -304,7 +310,10 @@ install_helpers() {
             warn 'yt-dlp could not be installed. Videos with embedding disabled will open on youtube.com.'
         fi
     fi
+}
 
+install_fpcalc() {
+    local arch; arch="$(uname -m)"
     if have_helper fpcalc; then info 'fpcalc found.'
     else
         # shellcheck disable=SC2046
@@ -323,7 +332,9 @@ install_helpers() {
         if have_helper fpcalc; then info 'fpcalc installed.'
         else warn "fpcalc could not be installed. 'Identify with AcoustID' will be unavailable."; fi
     fi
+}
 
+install_mpv() {
     if have_helper mpv; then info 'mpv found.'
     else
         # shellcheck disable=SC2046
@@ -331,6 +342,28 @@ install_helpers() {
         if have_helper mpv; then info 'mpv installed.'
         else warn 'mpv could not be installed. Bluetooth and wired speakers connected to this computer will be unavailable.'; fi
     fi
+}
+
+install_helpers() {
+    [ "${AMMUI_NO_EXTRAS:-}" = 1 ] && return
+    step 'Checking optional helpers (ffmpeg, yt-dlp, fpcalc, mpv)'
+    install_ffmpeg
+    install_ytdlp
+    install_fpcalc
+    install_mpv
+}
+
+# Just the one named by AMMUI_HELPER, for the server's Settings > Tools page. Succeeds if it's
+# there afterwards.
+install_one_helper() {
+    case "$1" in
+        ffmpeg) install_ffmpeg; have_helper ffmpeg && have_helper ffprobe ;;
+        yt-dlp) install_ytdlp; have_helper yt-dlp ;;
+        fpcalc) install_fpcalc; have_helper fpcalc ;;
+        mpv)    install_mpv; have_helper mpv ;;
+        git)    install_git ;;
+        *)      warn "There is no helper called $1."; return 1 ;;
+    esac
 }
 
 # --- Starting with the computer, and the browser at login -------------------------
@@ -1073,6 +1106,8 @@ start_server() {
 # All in a function, so that with 'curl ... | bash' the whole script has been read before
 # anything runs: otherwise a command that reads stdin (npm, apt) could swallow the rest of it.
 main() {
+    if [ -n "${AMMUI_HELPER:-}" ]; then install_one_helper "$AMMUI_HELPER"; exit; fi
+
     printf '%sAMMUI setup%s\n' "$C_GREEN" "$C_OFF"
     info "Install folder: $INSTALL_DIR"
     [ "$(uname -s)" = Linux ] || fail 'This installer is for Linux. On Windows use ammui-setup.cmd.'

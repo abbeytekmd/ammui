@@ -221,6 +221,10 @@ AMMUI can be installed by hand on any system that runs Node.js.
     ```
     From another device use the server's address instead, e.g. `https://192.168.0.2`. The browser warns about the certificate until you trust it - see [Secure Access (HTTPS)](#secure-access-https). `http://localhost` also works and redirects to the HTTPS address.
 
+#### Adding the optional programs later
+
+*Settings → Tools* lists the separate programs AMMUI uses and whether each one was found. **Install** next to a missing one adds it to the server the same way the installer does. On Linux, where a package needs an administrator's password that the page can't ask for, it shows the command to run on the server instead.
+
 ## Uninstalling
 
 ### Windows
