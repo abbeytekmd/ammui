@@ -5356,7 +5356,8 @@ async function loadToolsStatus() {
                     <span class="tools-item-version">${t.found ? escapeHtml(t.version || 'found') : 'Not found'}</span>
                 </div>
                 <div class="tools-item-use">${escapeHtml(t.usedFor)}</div>
-                ${t.launches ? `<div class="tools-item-path">Runs: <code>${escapeHtml(t.launches)}</code></div>` : ''}
+                ${t.launches && !t.found ? `<div class="tools-item-path"><code>${escapeHtml(t.launches)}</code> is there but doesn't start${t.error ? ` (${escapeHtml(t.error)})` : ''}.</div>` : ''}
+                ${t.launches && t.found ? `<div class="tools-item-path">Runs: <code>${escapeHtml(t.launches)}</code></div>` : ''}
                 ${!t.launches && t.shellPaths?.length ? `<div class="tools-item-path">Found by the system at <code>${escapeHtml(t.shellPaths[0])}</code>, but the app can't launch it from there${t.error ? ` (${escapeHtml(t.error)})` : ''}.</div>` : ''}
                 ${t.found ? '' : `<div class="tools-item-install">${t.canInstall ? `
                     <button class="btn-control primary" data-tool-install="${t.id}" onclick="installTool('${t.id}')" ${busy ? 'disabled' : ''}>${busy && installing.id === t.id ? 'Installing...' : 'Install'}</button>

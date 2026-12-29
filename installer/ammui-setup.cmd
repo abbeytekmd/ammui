@@ -315,13 +315,23 @@ function Install-Fpcalc {
     } catch { Warn "fpcalc could not be installed ($($_.Exception.Message)). 'Identify with AcoustID' will be unavailable." }
 }
 
+# Whether the mpv AMMUI would use (its own folder's first) starts. Being there isn't enough: some
+# builds need DLLs that not every PC has. Piped, as PowerShell doesn't wait for mpv.exe otherwise.
+function Test-Mpv {
+    $exe = Join-Path $InstallDir 'mpv.exe'
+    if (-not (Test-Path $exe)) { $exe = 'mpv.exe' }
+    if (-not (Test-Command $exe)) { return $false }
+    try { & $exe --version 2>$null | Out-Null; return $LASTEXITCODE -eq 0 } catch { return $false }
+}
+
 function Install-Mpv {
     try {
-        if (Test-Helper 'mpv.exe') { Info 'mpv found.' }
+        if (Test-Mpv) { Info 'mpv found.' }
         else {
             $arch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'aarch64' } else { 'x86_64' }
             $rel = Invoke-RestMethod -Uri 'https://api.github.com/repos/mpv-player/mpv/releases/latest' -UseBasicParsing -Headers @{ 'User-Agent' = 'ammui-setup' }
-            $asset = $rel.assets | Where-Object { $_.name -match "^mpv-.*-$arch-pc-windows-msvc\.zip$" } | Select-Object -First 1
+            # The "full" build is self-contained; the msvc ones need vulkan-1.dll and the Visual C++ runtime
+            $asset = $rel.assets | Where-Object { $_.name -match "^mpv-.*-$arch-w64-mingw32-full\.zip$" } | Select-Object -First 1
             if (-not $asset) { throw 'no Windows build in the latest mpv release' }
             $tmp = New-TempDir
             $zip = Join-Path $tmp 'mpv.zip'
@@ -330,6 +340,7 @@ function Install-Mpv {
             $f = Get-ChildItem $tmp -Recurse -Filter 'mpv.exe' | Select-Object -First 1
             Copy-Item $f.FullName (Join-Path $InstallDir 'mpv.exe') -Force
             Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
+            if (-not (Test-Mpv)) { throw 'it was downloaded but does not start on this PC' }
             Info 'mpv installed.'
         }
     } catch { Warn "mpv could not be installed ($($_.Exception.Message)). Bluetooth and wired speakers connected to this PC will be unavailable." }
@@ -350,7 +361,7 @@ function Install-OneHelper($name) {
         'ffmpeg' { Install-Ffmpeg; return (Test-Helper 'ffmpeg.exe') -and (Test-Helper 'ffprobe.exe') }
         'yt-dlp' { Install-YtDlp; return Test-Helper 'yt-dlp.exe' }
         'fpcalc' { Install-Fpcalc; return Test-Helper 'fpcalc.exe' }
-        'mpv'    { Install-Mpv; return Test-Helper 'mpv.exe' }
+        'mpv'    { Install-Mpv; return Test-Mpv }
         'git'    { return Install-Git }
     }
     Warn "There is no helper called $name."

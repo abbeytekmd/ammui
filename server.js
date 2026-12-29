@@ -1955,7 +1955,10 @@ app.get('/api/tools/status', async (_req, res) => {
             found = true;
             version = (stdout || stderr || '').split(/\r?\n/).find(l => l.trim())?.trim().slice(0, 120) || '';
             tool.onFound?.();
-        } catch (e) { error = e.code || e.message || ''; }
+        } catch (e) {
+            // 0xC0000135: Windows couldn't find a DLL the program needs
+            error = e.code === 0xC0000135 ? 'a DLL it needs is missing from this PC' : String(e.code || e.message || '');
+        }
         return {
             id: tool.id, name: tool.name, usedFor: tool.usedFor, found, version, error, launches, shellPaths,
             install: process.platform === 'win32' ? tool.install.win32 : tool.install.other,
