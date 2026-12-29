@@ -127,6 +127,22 @@ const baseDataDir = isPkg ? path.dirname(process.execPath) : __dirname;
     if (missing.length) process.env[pathKey] = [...missing, ...entries].filter(Boolean).join(path.delimiter);
 }
 
+// Where Windows installers put helper programs without it reaching our PATH: mpv's never adds itself
+// (winget install shinchiro.mpv), and the others' additions aren't seen by programs already running.
+// Added at the end, so anything already on the PATH still comes first.
+function addInstalledToolsToPath() {
+    if (process.platform !== 'win32') return;
+    const { ProgramFiles, LOCALAPPDATA } = process.env;
+    const dirs = [ProgramFiles, LOCALAPPDATA && path.join(LOCALAPPDATA, 'Programs')].filter(Boolean)
+        .flatMap(d => [path.join(d, 'MPV Player'), path.join(d, 'Git', 'cmd')]);
+    if (LOCALAPPDATA) dirs.push(path.join(LOCALAPPDATA, 'Microsoft', 'WinGet', 'Links'));
+    const entries = (process.env.PATH || '').split(path.delimiter).filter(Boolean);
+    const have = new Set(entries.map(d => d.replace(/\\+$/, '').toLowerCase()));
+    const missing = dirs.filter(d => !have.has(d.toLowerCase()) && fs.existsSync(d));
+    if (missing.length) process.env.PATH = [...entries, ...missing].join(path.delimiter);
+}
+addInstalledToolsToPath();
+
 
 // Without these, a single unexpected error anywhere (e.g. a malformed EXIF blob in one photo
 // out of thousands during a big folder import) crashes the whole process — every in-flight
@@ -1922,6 +1938,7 @@ async function shellLookup(name) {
 }
 
 app.get('/api/tools/status', async (_req, res) => {
+    addInstalledToolsToPath(); // for one installed since startup
     const tools = await Promise.all(EXTERNAL_TOOLS.map(async tool => {
         let found = false, version = '', error = '';
         const shellPaths = await shellLookup(tool.cmd[0]);
@@ -1984,14 +2001,7 @@ function startToolInstall(tool) {
     const finish = code => {
         if (!job.running) return;
         clearTimeout(timer);
-        // Git's installer adds itself to the PATH, but not to that of programs already running
-        if (isWin && tool.helper === 'git') {
-            const pathKey = Object.keys(process.env).find(k => k.toUpperCase() === 'PATH') || 'PATH';
-            const dirs = [process.env.ProgramFiles, process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Programs')]
-                .filter(Boolean).map(d => path.join(d, 'Git', 'cmd'));
-            const missing = dirs.filter(d => fs.existsSync(d) && !process.env[pathKey].split(path.delimiter).includes(d));
-            if (missing.length) process.env[pathKey] = [process.env[pathKey], ...missing].join(path.delimiter);
-        }
+        addInstalledToolsToPath();
         if (code !== 0) {
             job.error = problem || `${tool.name} could not be installed.`;
             if (!isWin) job.error += " If installing it needs a password, run the command shown on the server instead.";
