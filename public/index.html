@@ -1760,6 +1760,12 @@
                                 <span class="settings-hint">When off, you're asked first.</span>
                             </span>
                         </label>
+                        <label class="settings-check">
+                            <input type="checkbox" id="iphone-skip-deleted" onchange="iphoneRequest('skip-deleted', { on: this.checked })">
+                            <span>Leave out photos deleted on the iPhone
+                                <span class="settings-hint">They stay on the phone for about 30 days, in Recently Deleted.</span>
+                            </span>
+                        </label>
                         <p id="iphone-state" class="settings-hint" role="status" style="margin-top:0.75rem;">Loading...</p>
                         <div style="display:flex; gap:0.75rem; align-items:center; flex-wrap:wrap;">
                             <button id="btn-iphone-install" class="btn-control primary" onclick="installIphoneTools()" hidden>Install</button>
@@ -3564,7 +3570,7 @@
         import { splitShoppingLine, shoppingItemKey } from './shopping-items.js';
         Object.assign(window, { splitShoppingLine, shoppingItemKey });
     </script>
-    <script src="app.js?v=116"></script>
+    <script src="app.js?v=117"></script>
     <script src="peers.js?v=4"></script>
     <script src="slideshow.js?v=28"></script>
     <script src="timers.js?v=2"></script>
