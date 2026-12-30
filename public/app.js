@@ -4764,7 +4764,19 @@ const SETTINGS_TAB_HOOKS = {
     stats: { enter: () => fetchStats() },
     dbstats: { enter: () => loadDbStats(), leave: () => clearTimeout(dbStatsRefreshTimer) },
     hidden: { enter: () => loadHiddenPhotos(), leave: () => leaveHiddenPhotos() },
+    about: { enter: () => loadAboutVersion() },
 };
+
+// The running server's version, from its package.json: 1.2.0 is shown as v1.2r0
+async function loadAboutVersion() {
+    const el = document.getElementById('about-version');
+    try {
+        const { version } = await (await fetch('/api/updates/check', { cache: 'no-store' })).json();
+        el.textContent = `Version ${version.replace(/^(\d+)\.(\d+)\.(\d+)/, 'v$1.$2r$3')}`;
+    } catch {
+        el.textContent = 'Version unavailable';
+    }
+}
 
 // From the page itself, so it's safe to ask early (the log hook does, before appView exists)
 function settingsTabOpen(tab) {

@@ -99,6 +99,8 @@ import { promisify } from 'util';
 import { createRequire } from 'module';
 const _require = createRequire(import.meta.url);
 const piexif = _require('piexifjs');
+// The app's version, held only in package.json; the About page shows it
+const { version: APP_VERSION } = _require('./package.json');
 
 const execAsync = promisify(exec);
 const execFileAsync = promisify(execFile);
@@ -8314,7 +8316,7 @@ function scheduleUpdateChecks() {
     setInterval(checkForUpdates, UPDATE_CHECK_INTERVAL);
 }
 
-const updateStatus = () => ({ ...updateState, channel: updateChannel, autoUpdate, applying: updateApplying, bootId });
+const updateStatus = () => ({ ...updateState, version: APP_VERSION, channel: updateChannel, autoUpdate, applying: updateApplying, bootId });
 
 app.get('/api/updates/check', async (req, res) => {
     if (req.query.refresh === '1') await checkForUpdates();
