@@ -843,3 +843,5 @@ This describes what happens behind the Video button (see [Music Videos](#music-v
 This project is licensed under the MIT License.
 
 The Tapo smart plug login (`lib/smart-home/tpap.js`, `lib/smart-home/p256.js`) is ported from [tapo](https://github.com/mihai-dinculescu/tapo) by Mihai Dinculescu, also MIT licensed. Its copyright notice is included in [LICENSE](LICENSE).
+
+Maps are drawn with [Leaflet](https://leafletjs.com) 1.9.4, included in `public/vendor/leaflet` under the BSD 2-Clause License. The map images come from OpenStreetMap, so the device showing a map needs to be able to reach `tile.openstreetmap.org`.

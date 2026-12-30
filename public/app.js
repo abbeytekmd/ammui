@@ -16368,13 +16368,42 @@ function petrolRanked(data) {
     });
 }
 
+// Adds the OpenStreetMap background to a Leaflet map (the Petrol tab's and the slideshow's), with a
+// message over it when none of the images arrive, as when a network blocks tile.openstreetmap.org.
+// Blocked images can also hang without an error, so no image for a while counts too.
+const MAP_TILES_WAIT_MS = 15000;
+
+function addMapTiles(map, attribution) {
+    const notice = document.createElement('div');
+    notice.className = 'map-tiles-error';
+    notice.setAttribute('role', 'status');
+    notice.textContent = 'Map images can\'t load. Check this device\'s internet connection, and that the network allows tile.openstreetmap.org.';
+    notice.hidden = true;
+    map.getContainer().appendChild(notice);
+
+    let arrived = false; // an image has loaded since the map last moved
+    let timer = null;
+    const failed = () => { if (!arrived) notice.hidden = false; };
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution, maxZoom: 18 })
+        .on('loading', () => {
+            arrived = false;
+            clearTimeout(timer);
+            timer = setTimeout(failed, MAP_TILES_WAIT_MS);
+        })
+        .on('tileload', () => {
+            arrived = true;
+            clearTimeout(timer);
+            notice.hidden = true;
+        })
+        .on('tileerror', failed)
+        .on('load', () => clearTimeout(timer))
+        .addTo(map);
+}
+
 function ensurePetrolMap() {
     if (petrolMap) return;
     petrolMap = L.map('petrol-map', { zoomControl: true, attributionControl: true });
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        attribution: '© OpenStreetMap · Prices: Fuel Finder (OGL)',
-        maxZoom: 18
-    }).addTo(petrolMap);
+    addMapTiles(petrolMap, '© OpenStreetMap · Prices: Fuel Finder (OGL)');
     petrolLayer = L.layerGroup().addTo(petrolMap);
     petrolMap.on('click', e => { if (petrolPicking) pickPetrolPlace(e.latlng); });
 }

@@ -9724,6 +9724,30 @@ input:checked+.slider:before {
     filter: invert(100%) hue-rotate(180deg) brightness(95%) contrast(90%);
 }
 
+/* Over a map whose background images can't load (addMapTiles in app.js) */
+.map-tiles-error {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    z-index: 900;
+    box-sizing: border-box;
+    width: max-content;
+    max-width: min(22rem, 90%);
+    padding: 0.6rem 0.8rem;
+    border-radius: 0.5rem;
+    background: rgba(0, 0, 0, 0.8);
+    color: #fff;
+    font-size: 0.8rem;
+    line-height: 1.35;
+    text-align: center;
+    pointer-events: none;
+}
+
+.map-tiles-error[hidden] {
+    display: none;
+}
+
 .leaflet-control-attribution {
     background: rgba(0, 0, 0, 0.5) !important;
     color: var(--text-muted) !important;

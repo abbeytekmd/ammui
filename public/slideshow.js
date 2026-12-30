@@ -1493,10 +1493,7 @@ class Slideshow {
             // Toggle size only on click (Leaflet won't trigger this if dragged)
             this.leafletMap.on('click', () => this.toggleMapSize());
 
-            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-                attribution: '© OpenStreetMap',
-                maxZoom: 18
-            }).addTo(this.leafletMap);
+            addMapTiles(this.leafletMap, '© OpenStreetMap'); // in app.js
             const pinColour = getComputedStyle(document.body).getPropertyValue('--primary').trim() || '#6366f1';
             this.leafletMarker = L.circleMarker([lat, lng], {
                 radius: 8,
