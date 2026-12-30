@@ -7398,12 +7398,59 @@ p.subtitle {
 
 /* Folder upload and Google Photos import progress bars */
 #upload-folder-bar,
-#takeout-bar {
+#takeout-bar,
+#iphone-modal-bar {
     height: 100%;
     width: 0%;
     background: var(--primary);
     border-radius: 3px;
     transition: width 0.3s ease;
+}
+
+/* iPhone import window */
+#iphone-modal [hidden] {
+    display: none;
+}
+
+#iphone-modal .download-progress-body {
+    overflow-y: auto;
+}
+
+/* Only the list of what's been copied gives way when space is short */
+#iphone-modal .download-progress-body > :not(#iphone-modal-log) {
+    flex-shrink: 0;
+}
+
+#iphone-modal-problems {
+    max-height: 140px;
+}
+
+.iphone-modal-text {
+    font-size: 1rem;
+    line-height: 1.45;
+}
+
+.iphone-modal-text.failed {
+    color: #f87171;
+}
+
+.iphone-modal-problems strong {
+    display: block;
+    margin-bottom: 0.35rem;
+    font-size: 0.85rem;
+    color: #fbbf24;
+}
+
+.iphone-modal-problems .dl-log-entry {
+    white-space: normal;
+}
+
+.dl-warning { color: #fbbf24 !important; }
+
+.iphone-modal-buttons {
+    display: flex;
+    flex-shrink: 0;
+    gap: 0.5rem;
 }
 
 /* Metadata Comparative Styles */

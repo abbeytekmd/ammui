@@ -4754,7 +4754,7 @@ const SETTINGS_TAB_HOOKS = {
     slideshow: { enter: () => renderSlideshowFolders() }, // server names may have turned up since
     tools: { enter: () => loadToolsStatus(), leave: () => clearTimeout(toolInstallTimer) },
     startup: { enter: () => loadStartupSettings() },
-    filesync: { enter: () => { loadFileSync(); loadIphone(); }, leave: () => { clearTimeout(fileSyncTimer); clearTimeout(iphoneTimer); } },
+    filesync: { enter: () => { loadFileSync(); loadIphone(); }, leave: () => clearTimeout(fileSyncTimer) },
     smarthome: { enter: () => loadPlugSettings() },
     peerlink: { enter: () => loadPeerLinkSettings() },
     tags: { enter: () => loadTagSettings() },
@@ -5161,30 +5161,92 @@ async function runStartupCommandNow() {
     }
 }
 
-// Settings → File Sync → iPhone: photos copied in from an iPhone plugged into the server
-let iphoneTimer = null;
+// iPhone import: photos copied in from an iPhone plugged into the server. Set up in Settings → File
+// Sync, and followed in a window, which opens by itself on the server's own computer when a phone is
+// plugged in there, and on other devices from the Upload menu.
+const IPHONE_CLOSE_MS = 60000; // a window that opened by itself closes this long after a clean finish
+const IPHONE_CLOSED_KEY = 'ammui.iphoneClosed';
+const iphoneUi = { timer: null, data: null, open: false, byItself: false, closeAt: 0, loads: 0 };
+
+// The phone (by when it was plugged in) whose window has been closed on this page: it isn't opened again
+const iphoneClosed = () => Number(sessionStorage.getItem(IPHONE_CLOSED_KEY)) || 0;
 
 function openIphoneImport() {
     document.getElementById('upload-menu')?.classList.remove('active');
-    openSettings('filesync');
+    const d = iphoneUi.data;
+    if (d?.tools && d.driver !== false) showIphoneModal();
+    else openSettings('filesync'); // to install what it needs
 }
 
+function showIphoneModal(byItself = false) {
+    Object.assign(iphoneUi, { open: true, byItself, closeAt: 0 });
+    if (iphoneUi.data) renderIphoneModal(iphoneUi.data);
+    document.getElementById('iphone-modal').style.display = 'flex';
+    if (!byItself) document.getElementById('iphone-modal-close').focus();
+    loadIphone();
+}
+
+function closeIphoneModal() {
+    iphoneUi.open = false;
+    document.getElementById('iphone-modal').style.display = 'none';
+    const since = iphoneUi.data?.phone?.since;
+    if (since) try { sessionStorage.setItem(IPHONE_CLOSED_KEY, String(since)); } catch { /* it may open once more; fine */ }
+}
+
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && iphoneUi.open) closeIphoneModal(); });
+
+// Asks how things are, and again while there's something to show or a phone could be plugged in here
 async function loadIphone() {
-    clearTimeout(iphoneTimer);
+    clearTimeout(iphoneUi.timer);
+    const load = ++iphoneUi.loads;
     try {
         const res = await fetch('/api/iphone');
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+        if (load !== iphoneUi.loads) return; // asked again since
         renderIphone(data);
     } catch (err) {
+        if (load !== iphoneUi.loads) return;
         document.getElementById('iphone-state').textContent = `Couldn't check: ${err.message}`;
+        if (iphoneUi.open) document.getElementById('iphone-modal-detail').textContent = "Can't reach the server. Trying again...";
     }
-    clearTimeout(iphoneTimer);
-    if (settingsTabOpen('filesync')) iphoneTimer = setTimeout(loadIphone, 2000);
+    if (load !== iphoneUi.loads) return; // opening the window has asked again
+    const wait = iphoneUi.open ? 1000 : settingsTabOpen('filesync') ? 2000 : iphoneUi.data?.here ? 5000 : 0;
+    if (wait) iphoneUi.timer = setTimeout(loadIphone, wait);
 }
 
-function iphoneStateText({ auto, tools, driver, phone, job, installing, platform, canInstall }) {
-    const n = x => x.toLocaleString();
+function renderIphone(data) {
+    iphoneUi.data = data;
+    const { tools, driver, job, phone, installing, canInstall } = data;
+    const ready = tools && driver !== false;
+    document.getElementById('iphone-auto').checked = data.auto;
+    document.getElementById('iphone-state').textContent = iphoneSettingsText(data);
+    document.getElementById('btn-iphone-install').hidden = ready || !canInstall;
+    document.getElementById('btn-iphone-install').disabled = !!installing?.running;
+    document.getElementById('btn-iphone-run').hidden = !ready || !!job?.running;
+    document.getElementById('btn-iphone-show').hidden = !job;
+
+    if (!iphoneUi.open && data.here && phone && phone.since !== iphoneClosed()) return showIphoneModal(true);
+    if (!iphoneUi.open) return;
+    if (iphoneUi.byItself) {
+        // One that opened by itself also goes by itself: when the phone's unplugged before anything
+        // was copied, or a while after a clean finish
+        const mine = job && (job.running || iphoneShowsJob(data));
+        if (!phone && !mine) return closeIphoneModal();
+        if (!mine || job.running || job.error || job.failed) iphoneUi.closeAt = 0;
+        else if (!iphoneUi.closeAt) iphoneUi.closeAt = Date.now() + IPHONE_CLOSE_MS;
+        else if (Date.now() > iphoneUi.closeAt) return closeIphoneModal();
+    }
+    renderIphoneModal(data);
+}
+
+// The last import is what to show, unless a phone plugged in since is waiting for something
+const iphoneShowsJob = ({ phone, job }) => !!job && (job.running || !phone || (phone.state === 'ready' && job.startedAt >= phone.since));
+
+const iphoneCount = (n, one, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
+
+function iphoneSettingsText(data) {
+    const { auto, tools, driver, installing, platform, canInstall } = data;
     if (installing?.running) return `Installing: ${installing.message}`;
     if (installing?.error && (!tools || driver === false)) return `Couldn't install: ${installing.error}`;
     if (!tools || driver === false) {
@@ -5193,38 +5255,100 @@ function iphoneStateText({ auto, tools, driver, phone, job, installing, platform
             : "The iPhone service (usbmuxd) isn't answering. It starts when an iPhone is plugged in.";
         return what + (!canInstall ? ' See Settings → Tools.' : platform === 'win32' ? ' Windows asks for permission on the server\'s own screen.' : '');
     }
-    if (job?.running) {
-        if (!job.total) return `Looking for new photos on ${job.name}...`;
-        return `Copying from ${job.name}: ${n(job.done)} of ${n(job.total)} (${(job.doneBytes / 1e9).toFixed(1)} of ${(job.totalBytes / 1e9).toFixed(1)} GB). Keep it plugged in.`;
-    }
-    if (phone?.state === 'trust') return `Unlock ${phone.name} and tap Trust.`;
-    if (phone?.state === 'locked') return `Unlock ${phone.name} to start.`;
-    if (phone?.state === 'denied') return `${phone.name} was told not to trust this computer. Unplug it, plug it in again and tap Trust.`;
-    if (phone?.state === 'error') return `Couldn't connect to ${phone.name}: ${phone.error}`;
-    if (job) {
-        const when = new Date(job.finishedAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
-        return [
-            `${job.error ? "Didn't finish" : job.cancelled ? 'Stopped' : 'Finished'} ${when} (${job.name}): ${n(job.imported)} copied in`,
-            `${n(job.already + job.skipped)} already in the library`,
-            job.failed && `${n(job.failed)} failed`,
-            job.unsupported && `${n(job.unsupported)} of other kinds left out`,
-        ].filter(Boolean).join(', ') + '.' + (job.error ? ` ${job.error}` : '');
-    }
-    return auto ? 'Ready. Plug in an iPhone to start.' : 'Ready. Plug in an iPhone and press Import Now.';
+    const view = iphoneView(data);
+    if (data.phone || data.job) return `${view.title}. ${view.text}`;
+    return auto ? 'Ready. Plug in an iPhone to start.' : 'Ready. Plug in an iPhone, and you\'ll be asked whether to import from it.';
 }
 
-function renderIphone(data) {
-    const { tools, driver, job, installing, canInstall } = data;
-    const ready = tools && driver !== false;
-    document.getElementById('iphone-auto').checked = data.auto;
-    document.getElementById('iphone-state').textContent = iphoneStateText(data);
-    document.getElementById('btn-iphone-install').hidden = ready || !canInstall;
-    document.getElementById('btn-iphone-install').disabled = !!installing?.running;
-    document.getElementById('btn-iphone-run').hidden = !ready || !!job?.running;
-    document.getElementById('btn-iphone-cancel').hidden = !job?.running;
-    document.getElementById('btn-iphone-cancel').disabled = !!job?.cancelled;
-    document.getElementById('iphone-log').innerHTML = (job?.log || []).slice().reverse().map(l =>
-        `<li class="${l.kind === 'failed' ? 'file-sync-error' : ''}">${escapeHtml(l.text)}</li>`).join('');
+function iphoneTimeLeft(job) {
+    const secs = (Date.now() - job.copyingSince) / 1000;
+    if (!job.copyingSince || secs < 10 || !job.doneBytes) return '';
+    const left = secs * (job.totalBytes - job.doneBytes) / job.doneBytes;
+    return left < 60 ? 'less than a minute left' : left < 3600 ? `about ${Math.round(left / 60)} min left`
+        : `about ${Math.floor(left / 3600)} h ${Math.round(left % 3600 / 60)} min left`;
+}
+
+// What the window says: { title, text, failed, detail, percent, stats, run (its button's label), job }
+function iphoneView(data) {
+    const { phone, job } = data;
+    if (iphoneShowsJob(data)) {
+        const size = b => b < 1e9 ? `${Math.round(b / 1e6)} MB` : `${(b / 1e9).toFixed(1)} GB`;
+        const stats = [
+            `${job.imported.toLocaleString()} copied in`, `${(job.already + job.skipped).toLocaleString()} already here`,
+            job.failed && `${job.failed.toLocaleString()} failed`,
+        ].filter(Boolean).join(', ');
+        const percent = job.totalBytes ? Math.min(100, Math.round(job.doneBytes / job.totalBytes * 100)) : 0;
+        if (job.running) {
+            if (job.cancelled) return { title: `Stopping`, text: 'Finishing up...', job, stats, percent };
+            if (!job.copyingSince) {
+                return { title: `Looking at ${job.name}`, text: `Looking for new photos and videos${job.found ? `: ${iphoneCount(job.found, 'file')} so far` : ''}...`, job };
+            }
+            return {
+                title: `Importing from ${job.name}`, job, stats, percent,
+                text: `${Math.max(job.done, job.arrived).toLocaleString()} of ${iphoneCount(job.total, 'new photo or video', 'new photos and videos')}. Keep the phone plugged in.`,
+                detail: [`${size(job.doneBytes)} of ${size(job.totalBytes)}`, iphoneTimeLeft(job), job.current].filter(Boolean).join(' · '),
+            };
+        }
+        const when = new Date(job.finishedAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+        const base = { job, stats, detail: when, percent: job.total ? percent : null };
+        if (job.error) return { ...base, title: "Import didn't finish", text: `${job.error} What's been copied is kept.`, failed: true, run: 'Try Again' };
+        if (job.cancelled) return { ...base, title: 'Import stopped', text: "What's been copied is kept. Importing again carries on from there.", run: 'Carry On' };
+        if (job.failed) return { ...base, title: 'Finished with problems', text: `${iphoneCount(job.failed, 'file')} couldn't be copied. The rest are in the library.`, run: 'Try Again' };
+        return {
+            ...base, title: 'Import finished', run: phone ? 'Import Again' : '',
+            text: job.imported ? `${iphoneCount(job.imported, 'photo or video', 'photos and videos')} copied from ${job.name}. You can unplug it now.`
+                : `Nothing new on ${job.name}. You can unplug it now.`,
+        };
+    }
+    if (!phone) return { title: 'Import from an iPhone', text: 'Plug the iPhone into the computer AMMUI runs on, and unlock it.' };
+    const say = (title, text, more) => ({ title, text, ...more });
+    if (phone.state === 'ask') return say(`${phone.name} is plugged in`, 'Copy its new photos and videos into the library?', { run: 'Import' });
+    if (phone.state === 'trust') return say('Waiting for the iPhone', `Unlock ${phone.name}, tap Trust and enter its passcode. The import then starts by itself.`);
+    if (phone.state === 'locked') return say('The iPhone is locked', `Unlock ${phone.name}, and the import starts by itself.`);
+    if (phone.state === 'denied') return say("The iPhone doesn't trust this computer", `Don't Trust was tapped on ${phone.name}. To change that, press Try Again and tap Trust.`, { failed: true, run: 'Try Again' });
+    if (phone.state === 'error') return say("Couldn't connect to the iPhone", `${phone.error} Trying again...`, { failed: true });
+    return say(`${phone.name} is connected`, 'Starting...');
+}
+
+function renderIphoneModal(data) {
+    const el = id => document.getElementById(`iphone-modal-${id}`);
+    const view = iphoneView(data);
+    const { job } = view;
+    const running = !!data.job?.running;
+    el('title').textContent = view.title;
+    if (el('text').textContent !== view.text) el('text').textContent = view.text; // read out only when it changes
+    el('text').classList.toggle('failed', !!view.failed);
+    el('detail').textContent = view.detail || '';
+    el('stats').textContent = view.stats || '';
+    el('bar-wrap').hidden = !job || view.percent == null;
+    el('bar').style.width = `${view.percent || 0}%`;
+
+    el('stop').hidden = !running;
+    el('stop').disabled = !!data.job?.cancelled;
+    el('run').hidden = running || !view.run;
+    el('run').textContent = view.run || '';
+    el('close').textContent = running ? 'Hide' : view.run === 'Import' ? 'Not Now' : 'Close';
+
+    const marks = { done: '✓', warning: '⚠', failed: '✗' };
+    const fill = (list, entries) => {
+        const atBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 8;
+        list.replaceChildren(...entries.map(e => {
+            const row = document.createElement('div');
+            row.className = `dl-log-entry dl-${e.kind}`;
+            row.textContent = `${marks[e.kind]} ${e.text}`;
+            return row;
+        }));
+        if (atBottom) list.scrollTop = list.scrollHeight;
+    };
+    const problems = job?.problems || [];
+    const failed = problems.filter(p => p.kind === 'failed').length;
+    el('problems-wrap').hidden = !problems.length;
+    el('problems-title').textContent = [
+        failed && iphoneCount(job.failed, 'error'), problems.length > failed && iphoneCount(problems.length - failed, 'warning'),
+    ].filter(Boolean).join(', ');
+    fill(el('problems'), problems);
+    el('log').hidden = !job?.log.length;
+    fill(el('log'), job?.log || []);
 }
 
 async function iphoneRequest(action, body) {
@@ -5234,11 +5358,10 @@ async function iphoneRequest(action, body) {
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
-        renderIphone(data);
     } catch (err) {
         showToast(err.message, 'error', 6000);
-        loadIphone();
     }
+    loadIphone();
 }
 
 const setIphoneAuto = on => iphoneRequest('auto', { on });
@@ -10905,6 +11028,7 @@ function toggleBrowserMenu(event) {
 }
 
 init();
+loadIphone(); // and keeps watching for one being plugged in, on the server's own computer
 
 // Track page visibility to avoid polling when page is hidden
 let isPageVisible = !document.hidden;

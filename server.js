@@ -5548,12 +5548,15 @@ const iphoneRoute = fn => async (req, res) => {
         res.json({
             ...iphoneImport().status(), platform: process.platform, canInstall: !!toolInstaller(),
             installing: toolInstall?.id === 'iphone' ? toolInstall : null,
+            // Whether this browser is on the computer the phone plugs into: its connection comes from the
+            // address it goes to. The import window opens by itself there, and not all over the house.
+            here: req.socket.remoteAddress === req.socket.localAddress,
         });
     } catch (err) {
         res.status(400).json({ error: err.message });
     }
 };
-app.get('/api/iphone', iphoneRoute(() => { addInstalledToolsToPath(); return iphoneImport().look(); }));
+app.get('/api/iphone', iphoneRoute(() => addInstalledToolsToPath()));
 app.post('/api/iphone/auto', express.json(), iphoneRoute(req => iphoneImport().setAuto(req.body?.on === true)));
 app.post('/api/iphone/run', iphoneRoute(() => iphoneImport().run()));
 app.post('/api/iphone/cancel', iphoneRoute(() => iphoneImport().cancel()));

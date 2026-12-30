@@ -8,7 +8,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="style.css?v=127">
+    <link rel="stylesheet" href="style.css?v=128">
     <link rel="stylesheet" href="vendor/leaflet/leaflet.css?v=1.9.4" />
     <script src="vendor/leaflet/leaflet.js?v=1.9.4"></script>
 </head>
@@ -1756,15 +1756,16 @@
                             be copied, and edited photos come in as the original.</p>
                         <label class="settings-check">
                             <input type="checkbox" id="iphone-auto" onchange="setIphoneAuto(this.checked)">
-                            <span>Import when an iPhone is plugged in</span>
+                            <span>Import when an iPhone is plugged in
+                                <span class="settings-hint">When off, you're asked first.</span>
+                            </span>
                         </label>
                         <p id="iphone-state" class="settings-hint" role="status" style="margin-top:0.75rem;">Loading...</p>
                         <div style="display:flex; gap:0.75rem; align-items:center; flex-wrap:wrap;">
                             <button id="btn-iphone-install" class="btn-control primary" onclick="installIphoneTools()" hidden>Install</button>
-                            <button id="btn-iphone-run" class="btn-control btn-seek" onclick="iphoneRequest('run')" hidden>Import Now</button>
-                            <button id="btn-iphone-cancel" class="btn-control ghost" onclick="iphoneRequest('cancel')" hidden>Stop</button>
+                            <button id="btn-iphone-run" class="btn-control btn-seek" onclick="showIphoneModal(); iphoneRequest('run')" hidden>Import Now</button>
+                            <button id="btn-iphone-show" class="btn-control ghost" onclick="showIphoneModal()" hidden>Show Details</button>
                         </div>
-                        <ul id="iphone-log" class="file-sync-log"></ul>
                     </div>
                     <div class="manage-section">
                         <h3>File Sync</h3>
@@ -2914,6 +2915,35 @@
         </div>
     </div>
 
+    <!-- iPhone import: opens by itself on the server's own screen when an iPhone is plugged in -->
+    <div id="iphone-modal" class="modal-overlay" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="iphone-modal-title">
+        <div class="modal-content download-progress-modal-content">
+            <div class="modal-header">
+                <h3 id="iphone-modal-title">iPhone</h3>
+            </div>
+            <div class="download-progress-body">
+                <div id="iphone-modal-text" class="iphone-modal-text" role="status"></div>
+                <div id="iphone-modal-bar-wrap" class="download-progress-bar-wrap" hidden>
+                    <div id="iphone-modal-bar"></div>
+                </div>
+                <div id="iphone-modal-detail" class="download-progress-stats"></div>
+                <div id="iphone-modal-problems-wrap" class="iphone-modal-problems" hidden>
+                    <strong id="iphone-modal-problems-title"></strong>
+                    <div id="iphone-modal-problems" class="download-progress-log"></div>
+                </div>
+                <div id="iphone-modal-log" class="download-progress-log" hidden></div>
+            </div>
+            <div class="modal-footer">
+                <div id="iphone-modal-stats" class="download-progress-stats"></div>
+                <div class="iphone-modal-buttons">
+                    <button id="iphone-modal-stop" class="btn-control ghost" onclick="iphoneRequest('cancel')">Stop</button>
+                    <button id="iphone-modal-run" class="btn-control primary" onclick="iphoneRequest('run')">Import</button>
+                    <button id="iphone-modal-close" class="btn-control" onclick="closeIphoneModal()">Close</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- Google Photos import: how to get the export, then its progress -->
     <div id="takeout-modal" class="modal-overlay" style="display: none;">
         <div class="modal-content download-progress-modal-content">
@@ -3534,7 +3564,7 @@
         import { splitShoppingLine, shoppingItemKey } from './shopping-items.js';
         Object.assign(window, { splitShoppingLine, shoppingItemKey });
     </script>
-    <script src="app.js?v=114"></script>
+    <script src="app.js?v=115"></script>
     <script src="peers.js?v=4"></script>
     <script src="slideshow.js?v=28"></script>
     <script src="timers.js?v=2"></script>
