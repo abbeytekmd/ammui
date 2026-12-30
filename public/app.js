@@ -5221,6 +5221,7 @@ function renderIphone(data) {
     const ready = tools && driver !== false;
     document.getElementById('iphone-auto').checked = data.auto;
     document.getElementById('iphone-skip-deleted').checked = data.skipDeleted;
+    document.getElementById('iphone-skip-hidden').checked = data.skipHidden;
     document.getElementById('iphone-state').textContent = iphoneSettingsText(data);
     document.getElementById('btn-iphone-install').hidden = ready || !canInstall;
     document.getElementById('btn-iphone-install').disabled = !!installing?.running;
@@ -5277,6 +5278,7 @@ function iphoneView(data) {
         const stats = [
             `${job.imported.toLocaleString()} copied in`, `${(job.already + job.skipped).toLocaleString()} already here`,
             job.deleted && `${job.deleted.toLocaleString()} deleted on the phone left out`,
+            job.hidden && `${job.hidden.toLocaleString()} hidden on the phone left out`,
             job.failed && `${job.failed.toLocaleString()} failed`,
         ].filter(Boolean).join(', ');
         const percent = job.totalBytes ? Math.min(100, Math.round(job.doneBytes / job.totalBytes * 100)) : 0;

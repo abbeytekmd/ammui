@@ -5631,6 +5631,7 @@ const iphoneRoute = fn => async (req, res) => {
 app.get('/api/iphone', iphoneRoute(() => addInstalledToolsToPath()));
 app.post('/api/iphone/auto', express.json(), iphoneRoute(req => iphoneImport().setAuto(req.body?.on === true)));
 app.post('/api/iphone/skip-deleted', express.json(), iphoneRoute(req => iphoneImport().setSkipDeleted(req.body?.on === true)));
+app.post('/api/iphone/skip-hidden', express.json(), iphoneRoute(req => iphoneImport().setSkipHidden(req.body?.on === true)));
 app.post('/api/iphone/run', iphoneRoute(() => iphoneImport().run()));
 app.post('/api/iphone/cancel', iphoneRoute(() => iphoneImport().cancel()));
 
