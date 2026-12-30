@@ -5296,7 +5296,7 @@ function iphoneView(data) {
         if (job.failed) return { ...base, title: 'Finished with problems', text: `${iphoneCount(job.failed, 'file')} couldn't be copied. The rest are in the library.`, run: 'Try Again' };
         return {
             ...base, title: 'Import finished', run: phone ? 'Import Again' : '',
-            text: job.imported ? `${iphoneCount(job.imported, 'photo or video', 'photos and videos')} copied from ${job.name}. You can unplug it now.`
+            text: job.imported ? `${iphoneCount(job.imported, 'photo or video', 'photos and videos')} copied from ${job.name}. Find them in the library under pictures and videos, by year and month. You can unplug it now.`
                 : `Nothing new on ${job.name}. You can unplug it now.`,
         };
     }

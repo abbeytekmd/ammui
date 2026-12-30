@@ -485,6 +485,7 @@ onNewMediaServer(() => {
     clearTimeout(mediaKeyRefreshTimer);
     mediaKeyRefreshTimer = setTimeout(loadMediaKeyedSettings, 5000);
 });
+app.use('/local-files', serveHeicAsJpeg); // ahead of the library's own file serving
 const localDlna = setupLocalDlna(app, port, settings.deviceName, { findDiscogsArtUrl, getCachedArt, udn: NETWORK_UDN });
 // Most recently seen device with this UDN (a device can appear under several locations).
 function findDeviceByUdn(udn) {
@@ -1865,6 +1866,75 @@ execAsync('ffmpeg -version', { windowsHide: true }).catch(() => {
     console.warn('[THUMB] ffmpeg not found on PATH — photo browser will use full-size images (slower). Install ffmpeg for fast thumbnails.');
 });
 
+// ---------------------------------------------------------------------------
+// HEIC photos (what iPhones take). Few browsers and no DLNA players can show them, so a local one
+// is sent as a JPEG, converted with ffmpeg the first time and kept in a cache. The file itself is
+// never changed, and is what /local-files gives with ?original=1 (its date, place and camera are
+// only in there). Without a working ffmpeg the original is sent, which Safari can show.
+// ---------------------------------------------------------------------------
+const isHeic = p => /\.hei[cf]$/i.test(p);
+const heicCacheDir = path.join(baseDataDir, 'cache', 'heic');
+fs.mkdirSync(heicCacheDir, { recursive: true });
+const heicInflight = new Map(); // cacheFile -> Promise
+
+// The path of the JPEG for a HEIC file. Rejects when it can't be converted.
+async function heicAsJpeg(srcPath, stat) {
+    const key = crypto.createHash('md5').update(`${srcPath}|${stat.mtimeMs}|${stat.size}`).digest('hex');
+    const cacheFile = path.join(heicCacheDir, key + '.jpg');
+    if (fs.existsSync(cacheFile)) return cacheFile;
+    if (ffmpegUnavailable) throw new Error('ffmpeg is needed to convert it');
+    if (!heicInflight.has(cacheFile)) {
+        heicInflight.set(cacheFile, runThumbTask(() => convertHeic(srcPath, cacheFile)).finally(() => heicInflight.delete(cacheFile)));
+    }
+    await heicInflight.get(cacheFile);
+    return cacheFile;
+}
+
+async function convertHeic(srcPath, destPath) {
+    const tmp = path.join(heicCacheDir, crypto.randomBytes(8).toString('hex') + '.jpg');
+    try {
+        // No -vf: ffmpeg puts an iPhone photo together from its tiles with a filter of its own, and
+        // refuses another. It also turns it the right way up.
+        await execFileAsync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-i', srcPath, '-frames:v', '1', '-q:v', '3', '-y', tmp],
+            { windowsHide: true, timeout: 60000 });
+        // ffmpeg before 7.1 doesn't know about the tiles, and makes a picture of just one
+        const longest = d => Math.max(d.width, d.height);
+        const [from, to] = [srcPath, tmp].map(f => sizeOf(fs.readFileSync(f)));
+        if (longest(to) < longest(from)) throw new Error('this ffmpeg is too old for HEIC photos (7.1 or newer is needed)');
+        await fs.promises.rename(tmp, destPath);
+    } catch (err) {
+        await fs.promises.unlink(tmp).catch(() => { });
+        if (err.code === 'ENOENT' && err.path === 'ffmpeg') ffmpegUnavailable = true;
+        throw err;
+    }
+}
+
+async function serveHeicAsJpeg(req, res, next) {
+    if (!isHeic(req.path) || !['GET', 'HEAD'].includes(req.method) || req.query.original) return next();
+    let srcPath = '';
+    try {
+        srcPath = path.resolve(thumbLocalRoot, '.' + decodeURIComponent(req.path));
+        if (!srcPath.startsWith(thumbLocalRoot + path.sep)) return next();
+        const jpeg = await heicAsJpeg(srcPath, await fs.promises.stat(srcPath));
+        res.set('Access-Control-Allow-Origin', '*');
+        res.type('image/jpeg');
+        res.sendFile(jpeg);
+    } catch (err) {
+        if (err.code !== 'ENOENT') console.warn(`[HEIC] ${path.basename(srcPath)}: ${String(err.message).split('\n')[0]}`);
+        next();
+    }
+}
+
+// Where to fetch a photo as it is, from this server or another AMMUI
+function originalUrl(uri) {
+    try {
+        const url = new URL(uri);
+        if (!isHeic(url.pathname) || !url.pathname.includes('/local-files/')) return uri;
+        url.searchParams.set('original', '1');
+        return url.href;
+    } catch { return uri; }
+}
+
 // fpcalc (Chromaprint) is needed to generate the acoustic fingerprint the
 // AcoustID lookup requires. Probe once so the "Identify with AcoustID" button
 // can fail early with a helpful message instead of a cryptic spawn error.
@@ -2140,7 +2210,9 @@ app.get('/api/thumb', async (req, res) => {
         try {
             if (!thumbInflight.has(cacheFile)) {
                 thumbInflight.set(cacheFile,
-                    runThumbTask(() => generateThumb(srcPath, cacheFile, width))
+                    // A HEIC's is made from its JPEG (converted first, not inside this task: it has one of its own)
+                    (isHeic(srcPath) ? heicAsJpeg(srcPath, stat) : Promise.resolve(srcPath))
+                        .then(from => runThumbTask(() => generateThumb(from, cacheFile, width)))
                         .finally(() => thumbInflight.delete(cacheFile)));
             }
             await thumbInflight.get(cacheFile);
@@ -5710,7 +5782,7 @@ async function downloadFileHelper(uri, title, artist, album, { livePhoto = false
         if (foundExt && foundExt.length >= 3 && foundExt.length <= 5) ext = foundExt;
     } catch (e) { }
 
-    const isImage = ['.jpg', '.jpeg', '.png', '.gif', '.bmp', '.webp'].includes(ext);
+    const isImage = ['.jpg', '.jpeg', '.png', '.gif', '.bmp', '.webp', '.heic', '.heif'].includes(ext);
     const isVideo = VIDEO_EXTS.has(ext);
     const safeTitle = safeName(title || (isImage ? 'Photo' : isVideo ? 'Video' : 'Track'));
     const filename = `${safeTitle}${ext}`;
@@ -5748,7 +5820,7 @@ async function downloadFileHelper(uri, title, artist, album, { livePhoto = false
 
     const response = await axios({
         method: 'get',
-        url: uri,
+        url: originalUrl(uri),
         responseType: 'stream',
         timeout: 60000
     });
@@ -8384,6 +8456,7 @@ async function autoUpdateOnStartup() {
 // Everything beyond the web server itself. The name is announced on the network and used for
 // backups, so a new install waits until it has been named in the UI (POST /api/settings/general).
 let servicesStarted = false;
+const LIBRARY_INDEX_VERSION = 2; // 2: HEIC photos are listed
 function startServices() {
     if (servicesStarted) return;
     servicesStarted = true;
@@ -8411,7 +8484,11 @@ function startServices() {
     // Index the local library in the background so the first search is already fast.
     setTimeout(() => {
         const local = findDeviceByUdn(SERVER_UDN);
-        if (local && !getLibraryIndexMeta(SERVER_UDN)) buildIndex(local, 'startup').catch(() => { });
+        if (!local) return;
+        // Also once after an update that lists files the library had left out
+        const current = getSetting('libraryIndexVersion', 1) === LIBRARY_INDEX_VERSION;
+        if (getLibraryIndexMeta(SERVER_UDN) && current) return;
+        buildIndex(local, 'startup').then(() => setSetting('libraryIndexVersion', LIBRARY_INDEX_VERSION)).catch(() => { });
     }, 10000);
 }
 
@@ -8571,12 +8648,12 @@ async function getVideoMetadata(uri) {
 
 async function getTrackMetadata(uri) {
     if (!uri) throw new Error('URI is required');
-    const isImage = /\.(jpg|jpeg|png|gif|webp|bmp)$/i.test(uri);
+    const isImage = /\.(jpg|jpeg|png|gif|webp|bmp|heic|heif)$/i.test(uri);
     if (/\.(mp4|m4v|mov|webm|mkv|avi|3gp|mts|m2ts|wmv|mpg|mpeg)(\?|$)/i.test(uri)) return getVideoMetadata(uri);
     let metadata;
 
     if (uri.startsWith('http')) {
-        const response = await axios.get(uri, { responseType: 'arraybuffer', timeout: 10000, family: 4 });
+        const response = await axios.get(originalUrl(uri), { responseType: 'arraybuffer', timeout: 10000, family: 4 });
         const buffer = Buffer.from(response.data);
         const contentType = response.headers['content-type'];
 
