@@ -13,7 +13,7 @@
 # Environment switches: AMMUI_NO_EXTRAS=1 skips ffmpeg/yt-dlp/fpcalc/mpv,
 # AMMUI_NO_RUN=1 sets everything up without starting the server,
 # AMMUI_NO_STARTUP=1 adds no service or login entry (AMMUI then runs only when started),
-# AMMUI_HELPER=name only installs that helper (ffmpeg, yt-dlp, fpcalc, mpv or git) into an
+# AMMUI_HELPER=name only installs that helper (ffmpeg, yt-dlp, fpcalc, mpv, iphone or git) into an
 # existing copy: what the Install buttons in Settings > Tools run.
 #
 # Run it as the user who will log in and use AMMUI, not as root: the service runs as that user,
@@ -140,6 +140,8 @@ pkg_names() {   # pkg_names tool
         fpcalc:pacman)      echo chromaprint ;;
         fpcalc:zypper)      echo chromaprint-fpcalc ;;
         mpv:*)              echo mpv ;;
+        iphone:pacman)      echo libimobiledevice ;;
+        iphone:*)           echo libimobiledevice-utils ;;
         certutil:apt)       echo libnss3-tools ;;
         certutil:dnf|certutil:yum) echo nss-tools ;;
         certutil:pacman)    echo nss ;;
@@ -344,6 +346,18 @@ install_mpv() {
     fi
 }
 
+# For copying photos from an iPhone. Not part of a normal setup, only when asked for in Settings.
+install_iphone_tools() {
+    if have_helper afcclient; then info 'iPhone tools found.'
+    else
+        # shellcheck disable=SC2046
+        pkg_install $(pkg_names iphone); pkg_install usbmuxd; hash -r
+        if have_helper afcclient; then info 'iPhone tools installed.'
+        elif have idevice_id; then warn "This system's libimobiledevice is too old for iPhone import, which needs version 1.4 or newer."
+        else warn 'The iPhone tools could not be installed.'; fi
+    fi
+}
+
 install_helpers() {
     [ "${AMMUI_NO_EXTRAS:-}" = 1 ] && return
     step 'Checking optional helpers (ffmpeg, yt-dlp, fpcalc, mpv)'
@@ -361,6 +375,7 @@ install_one_helper() {
         yt-dlp) install_ytdlp; have_helper yt-dlp ;;
         fpcalc) install_fpcalc; have_helper fpcalc ;;
         mpv)    install_mpv; have_helper mpv ;;
+        iphone) install_iphone_tools; have_helper afcclient ;;
         git)    install_git ;;
         *)      warn "There is no helper called $1."; return 1 ;;
     esac

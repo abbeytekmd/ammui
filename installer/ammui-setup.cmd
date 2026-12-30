@@ -12,7 +12,7 @@ rem
 rem Environment switches: AMMUI_NO_EXTRAS=1 skips ffmpeg/yt-dlp/fpcalc/mpv,
 rem AMMUI_NO_RUN=1 sets everything up without starting the server,
 rem AMMUI_NO_STARTUP=1 does not start AMMUI when Windows starts,
-rem AMMUI_HELPER=name only installs that helper (ffmpeg, yt-dlp, fpcalc, mpv or git) into an
+rem AMMUI_HELPER=name only installs that helper (ffmpeg, yt-dlp, fpcalc, mpv, iphone or git) into an
 rem existing copy: what the Install buttons in Settings > Tools run.
 rem
 rem This file is both a batch file and a PowerShell script: cmd runs this
@@ -346,6 +346,42 @@ function Install-Mpv {
     } catch { Warn "mpv could not be installed ($($_.Exception.Message)). Bluetooth and wired speakers connected to this PC will be unavailable." }
 }
 
+# For copying photos from an iPhone: Apple's USB driver and service, and the libimobiledevice tools.
+# Not part of a normal setup, only when asked for in Settings. The tools are a fixed release, checked
+# against its hash; to move to a newer one, change both lines.
+$IphoneToolsUrl = 'https://github.com/jrjr/libimobiledevice-windows/releases/download/v20261227-74585f8/libimobile-suite-latest_w64.zip'
+$IphoneToolsHash = 'D7C23B5785FEE523E3CA0280F97D57DA9690FED472737B7ED9199E4D33AC9AB6'
+
+# The driver comes with iTunes and Apple Devices too (the Microsoft Store ones have no service of that name)
+function Test-AppleDriver {
+    if (Get-Service 'Apple Mobile Device Service' -ErrorAction SilentlyContinue) { return $true }
+    return [bool](Get-AppxPackage | Where-Object { $_.Name -in 'AppleInc.AppleDevices', 'AppleInc.iTunes' })
+}
+
+function Test-IphoneTools { Test-Path (Join-Path $InstallDir 'iphone-tools\afcclient.exe') }
+
+function Install-IphoneTools {
+    try {
+        if ((Test-IphoneTools) -or (Test-Command 'afcclient.exe')) { Info 'iPhone tools found.' }
+        else {
+            $tmp = New-TempDir
+            $zip = Join-Path $tmp 'iphone-tools.zip'
+            Get-File $IphoneToolsUrl $zip
+            if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $IphoneToolsHash) { throw 'the download is not the expected file' }
+            Expand-Archive -Path $zip -DestinationPath (Join-Path $InstallDir 'iphone-tools') -Force
+            Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
+            Info 'iPhone tools installed.'
+        }
+        if (Test-AppleDriver) { Info "Apple's iPhone driver found." }
+        else {
+            if (-not (Test-Winget)) { throw "winget is needed for Apple's iPhone driver. Install iTunes from apple.com/itunes instead" }
+            $code = Install-WithWinget 'Apple.AppleMobileDeviceSupport'
+            if (-not (Test-AppleDriver)) { throw "Apple's iPhone driver was not installed (winget exit code $code)" }
+            Info "Apple's iPhone driver installed."
+        }
+    } catch { Warn "iPhone import could not be set up ($($_.Exception.Message))." }
+}
+
 function Install-Helpers {
     if ($env:AMMUI_NO_EXTRAS -eq '1') { return }
     Step 'Checking optional helpers (ffmpeg, yt-dlp, fpcalc, mpv)'
@@ -362,6 +398,7 @@ function Install-OneHelper($name) {
         'yt-dlp' { Install-YtDlp; return Test-Helper 'yt-dlp.exe' }
         'fpcalc' { Install-Fpcalc; return Test-Helper 'fpcalc.exe' }
         'mpv'    { Install-Mpv; return Test-Mpv }
+        'iphone' { Install-IphoneTools; return ((Test-IphoneTools) -or (Test-Command 'afcclient.exe')) -and (Test-AppleDriver) }
         'git'    { return Install-Git }
     }
     Warn "There is no helper called $name."

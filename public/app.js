@@ -4754,7 +4754,7 @@ const SETTINGS_TAB_HOOKS = {
     slideshow: { enter: () => renderSlideshowFolders() }, // server names may have turned up since
     tools: { enter: () => loadToolsStatus(), leave: () => clearTimeout(toolInstallTimer) },
     startup: { enter: () => loadStartupSettings() },
-    filesync: { enter: () => loadFileSync(), leave: () => clearTimeout(fileSyncTimer) },
+    filesync: { enter: () => { loadFileSync(); loadIphone(); }, leave: () => { clearTimeout(fileSyncTimer); clearTimeout(iphoneTimer); } },
     smarthome: { enter: () => loadPlugSettings() },
     peerlink: { enter: () => loadPeerLinkSettings() },
     tags: { enter: () => loadTagSettings() },
@@ -5159,6 +5159,99 @@ async function runStartupCommandNow() {
     } catch (err) {
         showToast(err.message);
     }
+}
+
+// Settings → File Sync → iPhone: photos copied in from an iPhone plugged into the server
+let iphoneTimer = null;
+
+function openIphoneImport() {
+    document.getElementById('upload-menu')?.classList.remove('active');
+    openSettings('filesync');
+}
+
+async function loadIphone() {
+    clearTimeout(iphoneTimer);
+    try {
+        const res = await fetch('/api/iphone');
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+        renderIphone(data);
+    } catch (err) {
+        document.getElementById('iphone-state').textContent = `Couldn't check: ${err.message}`;
+    }
+    clearTimeout(iphoneTimer);
+    if (settingsTabOpen('filesync')) iphoneTimer = setTimeout(loadIphone, 2000);
+}
+
+function iphoneStateText({ auto, tools, driver, phone, job, installing, platform, canInstall }) {
+    const n = x => x.toLocaleString();
+    if (installing?.running) return `Installing: ${installing.message}`;
+    if (installing?.error && (!tools || driver === false)) return `Couldn't install: ${installing.error}`;
+    if (!tools || driver === false) {
+        const what = !tools ? 'This needs a free tool (libimobiledevice)' + (platform === 'win32' ? " and Apple's iPhone driver." : '.')
+            : platform === 'win32' ? "Apple's iPhone driver isn't answering. If iTunes or Apple Devices is installed, open it once. Otherwise press Install."
+            : "The iPhone service (usbmuxd) isn't answering. It starts when an iPhone is plugged in.";
+        return what + (!canInstall ? ' See Settings → Tools.' : platform === 'win32' ? ' Windows asks for permission on the server\'s own screen.' : '');
+    }
+    if (job?.running) {
+        if (!job.total) return `Looking for new photos on ${job.name}...`;
+        return `Copying from ${job.name}: ${n(job.done)} of ${n(job.total)} (${(job.doneBytes / 1e9).toFixed(1)} of ${(job.totalBytes / 1e9).toFixed(1)} GB). Keep it plugged in.`;
+    }
+    if (phone?.state === 'trust') return `Unlock ${phone.name} and tap Trust.`;
+    if (phone?.state === 'locked') return `Unlock ${phone.name} to start.`;
+    if (phone?.state === 'denied') return `${phone.name} was told not to trust this computer. Unplug it, plug it in again and tap Trust.`;
+    if (phone?.state === 'error') return `Couldn't connect to ${phone.name}: ${phone.error}`;
+    if (job) {
+        const when = new Date(job.finishedAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+        return [
+            `${job.error ? "Didn't finish" : job.cancelled ? 'Stopped' : 'Finished'} ${when} (${job.name}): ${n(job.imported)} copied in`,
+            `${n(job.already + job.skipped)} already in the library`,
+            job.failed && `${n(job.failed)} failed`,
+            job.unsupported && `${n(job.unsupported)} of other kinds left out`,
+        ].filter(Boolean).join(', ') + '.' + (job.error ? ` ${job.error}` : '');
+    }
+    return auto ? 'Ready. Plug in an iPhone to start.' : 'Ready. Plug in an iPhone and press Import Now.';
+}
+
+function renderIphone(data) {
+    const { tools, driver, job, installing, canInstall } = data;
+    const ready = tools && driver !== false;
+    document.getElementById('iphone-auto').checked = data.auto;
+    document.getElementById('iphone-state').textContent = iphoneStateText(data);
+    document.getElementById('btn-iphone-install').hidden = ready || !canInstall;
+    document.getElementById('btn-iphone-install').disabled = !!installing?.running;
+    document.getElementById('btn-iphone-run').hidden = !ready || !!job?.running;
+    document.getElementById('btn-iphone-cancel').hidden = !job?.running;
+    document.getElementById('btn-iphone-cancel').disabled = !!job?.cancelled;
+    document.getElementById('iphone-log').innerHTML = (job?.log || []).slice().reverse().map(l =>
+        `<li class="${l.kind === 'failed' ? 'file-sync-error' : ''}">${escapeHtml(l.text)}</li>`).join('');
+}
+
+async function iphoneRequest(action, body) {
+    try {
+        const res = await fetch(`/api/iphone/${action}`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+        renderIphone(data);
+    } catch (err) {
+        showToast(err.message, 'error', 6000);
+        loadIphone();
+    }
+}
+
+const setIphoneAuto = on => iphoneRequest('auto', { on });
+
+async function installIphoneTools() {
+    document.getElementById('btn-iphone-install').disabled = true;
+    try {
+        const res = await fetch('/api/tools/iphone/install', { method: 'POST' });
+        if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `HTTP ${res.status}`);
+    } catch (err) {
+        showToast(`Couldn't install it: ${err.message}`, 'error', 5000);
+    }
+    loadIphone();
 }
 
 // Settings → File Sync: folders checked daily for media to copy into the local library

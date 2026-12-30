@@ -73,6 +73,7 @@ import {
 } from './lib/db.js';
 import { useSecretKeyIn, encryptSecret, decryptSecret } from './lib/secret-box.js';
 import { createFolderSync } from './lib/folder-sync.js';
+import { createIphoneImport } from './lib/iphone-import.js';
 import { createTakeoutImport } from './lib/google-takeout.js';
 import { PeerListener, PeerConnections, PeerError, derivePeerKey, DEFAULT_PEER_PORT, MIN_PEER_PASSWORD } from './lib/peer-link.js';
 import { GAMES_SERVICE, GAMES_SERVICE_VERSION, SNAPSHOT_DAYS, KEEP_MS as PEER_GAMES_KEEP_MS, gamesServiceRouter, GameResultsSync } from './lib/peer-services/games.js';
@@ -136,6 +137,7 @@ function addInstalledToolsToPath() {
     const dirs = [ProgramFiles, LOCALAPPDATA && path.join(LOCALAPPDATA, 'Programs')].filter(Boolean)
         .flatMap(d => [path.join(d, 'MPV Player'), path.join(d, 'Git', 'cmd')]);
     if (LOCALAPPDATA) dirs.push(path.join(LOCALAPPDATA, 'Microsoft', 'WinGet', 'Links'));
+    dirs.push(path.join(baseDataDir, 'iphone-tools')); // a folder of its own, as it comes with many DLLs
     const entries = (process.env.PATH || '').split(path.delimiter).filter(Boolean);
     const have = new Set(entries.map(d => d.replace(/\\+$/, '').toLowerCase()));
     const missing = dirs.filter(d => !have.has(d.toLowerCase()) && fs.existsSync(d));
@@ -1905,6 +1907,9 @@ const EXTERNAL_TOOLS = [
       usedFor: 'Playing music on Bluetooth and wired speakers connected to the server',
       install: { win32: 'winget install shinchiro.mpv, or put mpv.exe from https://mpv.io/installation in the AMMUI folder', other: 'sudo apt-get install mpv' },
       onFound: () => { serverAudio.rescan(); } },
+    { id: 'iphone', name: 'iPhone tools (libimobiledevice)', helper: 'iphone', cmd: ['afcclient', '--version'],
+      usedFor: 'Copying photos and videos from an iPhone plugged into the server (Settings → File Sync)',
+      install: { win32: 'winget install Apple.AppleMobileDeviceSupport, and unzip https://github.com/jrjr/libimobiledevice-windows/releases into an iphone-tools folder in the AMMUI folder', other: 'sudo apt-get install libimobiledevice-utils usbmuxd (version 1.4 or newer)' } },
     { id: 'git', name: 'Git', helper: 'git', cmd: ['git', '--version'],
       usedFor: 'Update & Restart (downloads new versions of the app)',
       install: { win32: 'winget install Git.Git', other: 'sudo apt-get install git' } },
@@ -5522,6 +5527,37 @@ app.delete('/api/file-sync/folders/:id', fileSyncRoute(req => folderSync().remov
 app.post('/api/file-sync/run', express.json(), fileSyncRoute(req => folderSync().run(req.body?.id || null)));
 app.post('/api/file-sync/cancel', fileSyncRoute(() => folderSync().cancel()));
 
+// ─── iPhone import: photos copied from an iPhone when it's plugged into this computer ────────
+// See lib/iphone-import.js. Made on first use, like File Sync.
+let iphoneImportInstance = null;
+const iphoneImport = () => iphoneImportInstance ??= createIphoneImport({
+    settings: { get: () => getSetting('iphoneImport', {}), save: v => setSetting('iphoneImport', v) },
+    ledger: { all: getFileSyncImports, add: addFileSyncImport },
+    fileMedia: (src, filename, opts) => fileLocalMedia(src, filename, opts),
+    imageExts: IMAGE_EXTS,
+    videoExts: VIDEO_EXTS,
+    workDir: path.join(__dirname, 'uploads', 'iphone'),
+    findTool: name => resolveLikeSpawn(name),
+    onImported: () => markDirty(SERVER_UDN, findDeviceByUdn),
+    log: msg => console.log(msg),
+});
+
+const iphoneRoute = fn => async (req, res) => {
+    try {
+        await fn(req);
+        res.json({
+            ...iphoneImport().status(), platform: process.platform, canInstall: !!toolInstaller(),
+            installing: toolInstall?.id === 'iphone' ? toolInstall : null,
+        });
+    } catch (err) {
+        res.status(400).json({ error: err.message });
+    }
+};
+app.get('/api/iphone', iphoneRoute(() => { addInstalledToolsToPath(); return iphoneImport().look(); }));
+app.post('/api/iphone/auto', express.json(), iphoneRoute(req => iphoneImport().setAuto(req.body?.on === true)));
+app.post('/api/iphone/run', iphoneRoute(() => iphoneImport().run()));
+app.post('/api/iphone/cancel', iphoneRoute(() => iphoneImport().cancel()));
+
 // ─── Importing a Google Photos export (Google Takeout zips) ─────────────────────────────────
 // See lib/google-takeout.js. Made on first use, like File Sync.
 let takeoutInstance = null;
@@ -8359,6 +8395,7 @@ function startServices() {
     scheduleUpdateChecks();
     startIndexScheduler(findDeviceByUdn);
     folderSync().start();
+    iphoneImport().start();
     takeout().clear().catch(err => console.warn(`[TAKEOUT] ${err.message}`));
     smartHome.startBackgroundDiscovery();
     applyPeerListener();

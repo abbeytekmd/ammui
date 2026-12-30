@@ -4490,6 +4490,10 @@ p.subtitle {
 }
 
 /* Settings → File Sync */
+#settings-filesync .btn-control[hidden] {
+    display: none;
+}
+
 .file-sync-add {
     display: flex;
     gap: 0.5rem;
