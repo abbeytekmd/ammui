@@ -15316,13 +15316,15 @@ async function loadEnergy({ refresh = false } = {}) {
         document.getElementById('energy-status').innerHTML =
             '<div class="energy-loading"><span class="spinner"></span>Reading your smart meter…</div>';
     }
+    let checkLogin = false; // only offered when the login or its account is the problem
     try {
         const res = await fetch(`/api/energy${refresh ? '?refresh=1' : ''}`);
+        checkLogin = [401, 404].includes(res.status);
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || res.statusText);
         renderEnergy(data);
     } catch (err) {
-        renderEnergy({ configured: true, error: err.message });
+        renderEnergy({ configured: true, error: err.message, checkLogin });
     }
 }
 
@@ -15338,7 +15340,8 @@ function renderEnergy(data) {
     if (!banner.innerHTML) banner.innerHTML = energyBannerSvg();
     if (data.error) {
         grid.innerHTML = `<div class="plug-card unavailable"><div class="plug-card-status">Couldn't get meter readings: ${escapeHtml(data.error)}</div>
-            <button type="button" class="btn-control btn-small" onclick="openPlugSettings()">Check Bright Login</button></div>`;
+            ${data.checkLogin ? '<button type="button" class="btn-control btn-small" onclick="openPlugSettings()">Check Bright Login</button>'
+                : '<button type="button" class="btn-control btn-small" onclick="this.disabled = true; refreshEnergy()">Try Again</button>'}</div>`;
         return;
     }
     grid.innerHTML = data.fuels.map(energyCard).join('') || '<div class="smarthome-status">No meter readings yet.</div>';

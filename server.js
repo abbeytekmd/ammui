@@ -8039,6 +8039,7 @@ app.get('/api/energy', async (req, res) => {
     try {
         res.json(await energy.getSummary({ refresh: req.query.refresh === '1' }));
     } catch (err) {
+        console.warn(`[ENERGY] Couldn't get meter readings: ${err.detail || err.stack}`);
         smartHomeError(res, err);
     }
 });
