@@ -1,6 +1,9 @@
 // Idle Screensaver Logic - Now handled by Slideshow class
 let currentScreensaverFolder = null; // Used for folder navigation
 
+const SS_PHOTO_LOAD_MS = 30000; // how long a photo is waited for before going on to the next
+const SS_MAX_SKIPS = 5;         // photos passed over in a row before waiting between them
+
 /*
  * Slide transitions. Each one pairs an exit (old photo) with an enter (new photo).
  * Only transform and opacity are animated, so the compositor does the work and
@@ -477,7 +480,7 @@ class Slideshow {
     clearStage() {
         if (this._imgAnim) { this._imgAnim.cancel(); this._imgAnim = null; }
         if (this.img) {
-            this.img.onload = null;
+            this.img.onload = this.img.onerror = null;
             this.img.removeAttribute('src');
             this.img.style.opacity = 0;
             this.img.style.animation = '';
@@ -495,6 +498,9 @@ class Slideshow {
     stop() {
         if (!this.isActive) return;
         clearTimeout(this._modeRetryTimer);
+        clearTimeout(this._skipTimer);
+        this.cancelPreload();
+        this._failures = 0;
         clearInterval(this._agendaTimer);
         clearInterval(this._sunTimer);
         clearInterval(this._tickerTimer);
@@ -668,6 +674,66 @@ class Slideshow {
         loadShoppingList();
     }
 
+    // Loads a photo out of sight, so the one showing stays up until it's ready. Only one is loaded at
+    // a time: a newer one takes over. One that can't be had, or takes too long (a slow or broken
+    // link to another server), is given up on.
+    preloadPhoto(url, onReady, onFail) {
+        this.cancelPreload();
+        const img = new Image();
+        const load = this._preload = { img };
+        const done = fn => {
+            if (this._preload !== load) return;
+            clearTimeout(load.timer);
+            load.timer = null;
+            load.settled = true; // the image is kept, so showing it doesn't fetch it again
+            if (this.isActive) fn(img);
+        };
+        load.timer = setTimeout(() => {
+            done(onFail);
+            if (this._preload === load) this.cancelPreload(); // stops the download
+        }, SS_PHOTO_LOAD_MS);
+        img.onload = () => done(onReady);
+        img.onerror = () => done(onFail);
+        img.src = url;
+    }
+
+    cancelPreload() {
+        const load = this._preload;
+        this._preload = null;
+        if (!load) return;
+        clearTimeout(load.timer);
+        load.img.onload = load.img.onerror = null;
+        if (!load.settled || !load.img.complete) load.img.removeAttribute('src');
+    }
+
+    // A photo that wouldn't load is passed over, the way the slideshow was going, and the one showing
+    // stays up meanwhile. After a few in a row the rest wait their turn, as whatever they come from
+    // is probably out of reach.
+    photoFailed(data, wasFirst) {
+        this._failures = (this._failures || 0) + 1;
+        console.warn(`[SLIDESHOW] Couldn't load ${data.title || 'a photo'}, skipping it: ${data.originalUrl || data.url}`);
+        if (wasFirst) this._showNextAtOnce = true;
+        const canSkip = data.step && this.items.length !== 1;
+        if (canSkip && this._failures < SS_MAX_SKIPS) {
+            clearTimeout(this._skipTimer);
+            this._skipTimer = setTimeout(() => {
+                if (!this.isActive || this._preload && !this._preload.settled) return; // moved on already
+                if (data.step < 0) this.previous();
+                else this.next();
+            }, 300);
+            return;
+        }
+        if (this._failures === SS_MAX_SKIPS || !canSkip) {
+            showToast("Some photos can't be loaded just now. The slideshow will keep trying.", 'info', 5000);
+        }
+        this.resetInterval();
+        // With nothing up yet and no timer to move it on, try again in a while
+        if (!this.currentPhoto && !(this.duration > 0)) {
+            clearTimeout(this._skipTimer);
+            this._skipTimer = setTimeout(() => { if (this.isActive && !this.currentPhoto) this.next(); }, 15000);
+        }
+    }
+
     resetInterval() {
         if (this.interval) clearInterval(this.interval);
         // A playing video moves the slideshow on itself, when it ends or runs out of time
@@ -675,7 +741,10 @@ class Slideshow {
         // A zoomed-in photo stays up until it's tapped back out, and the photos wait while the sky
         // or a news story is up
         if (this.isActive && this.duration > 0 && !videoPlaying && !this.zoomed && !this.skyShowing && !this.storyOpen) {
-            this.interval = setInterval(() => this.next(), this.duration);
+            this.interval = setInterval(() => {
+                // One still on its way is waited for: it's shown, or passed over, soon enough
+                if (!this._preload || this._preload.settled) this.next();
+            }, this.duration);
         }
     }
 
@@ -792,7 +861,7 @@ class Slideshow {
                 }
             }
 
-            if (data && data.url) this.renderPhoto(data);
+            if (data && data.url) this.renderPhoto({ ...data, step: 1 });
             this.resetInterval();
         } catch (e) {
             console.error('[SLIDESHOW] Next failed:', e);
@@ -881,7 +950,7 @@ class Slideshow {
             if (!data.isVideo && data.url && data.url.startsWith('http') && !data.url.includes(window.location.host)) {
                 data.url = `/api/proxy-image?url=${encodeURIComponent(data.url)}`;
             }
-            this.renderPhoto(data);
+            this.renderPhoto({ ...data, step: -1 });
             this.resetInterval();
             return;
         }
@@ -895,6 +964,7 @@ class Slideshow {
         };
         this.renderPhoto({
             ...this.previousPhoto.data,
+            step: 0, // only the one to go back to
             url: this.previousPhoto.url,
             manualRotation: this.previousPhoto.rotation
         });
@@ -985,6 +1055,8 @@ class Slideshow {
         this._showNextAtOnce = false;
         const placeholder = atOnce && this.placeholder?.url === (data.originalUrl || data.url) ? this.placeholder.src : null;
         this.placeholder = null;
+        clearTimeout(this._skipTimer);
+        this.cancelPreload();
         // Moving on (or off) a photo zooms it back out first
         if (data.url !== this.currentPhoto) this.clearZoom();
         if (data.isVideo) return this.renderVideo(data);
@@ -1031,6 +1103,11 @@ class Slideshow {
                 }
 
                 this.img.onload = null;
+                // Had already, so this is only if the browser has to fetch it again and can't
+                this.img.onerror = src || this.mode === 'nowPlaying' ? null : () => {
+                    this.img.onerror = null;
+                    if (this.currentPhoto === data.url && this.isActive) this.photoFailed(data, false);
+                };
                 this.img.src = shown;
                 this.currentPhoto = data.url;
                 this.originalUrl = data.originalUrl || data.url;
@@ -1092,7 +1169,7 @@ class Slideshow {
             const full = new Image();
             full.onload = () => {
                 if (this.currentPhoto !== data.url || !this.isActive) return;
-                this.img.onload = null;
+                this.img.onload = this.img.onerror = null;
                 this.img.src = full.src;
                 // In case it beat the thumbnail, whose onload would have shown it
                 if (this.img.style.opacity !== '1') {
@@ -1106,10 +1183,15 @@ class Slideshow {
         }
 
         // Preload the image so the current photo stays visible until the new one is ready
-        const preload = new Image();
-        preload.onload = () => doTransition(preload.naturalWidth, preload.naturalHeight, { instant: atOnce });
-        preload.onerror = () => doTransition(0, 1, { instant: atOnce });
-        preload.src = mediaUrl(data.url);
+        this.preloadPhoto(mediaUrl(data.url), img => {
+            this._failures = 0;
+            doTransition(img.naturalWidth, img.naturalHeight, { instant: atOnce });
+            this.resetInterval(); // its full time from now, however long it took to arrive
+        }, () => {
+            // The playing track's artwork has no next one: its details are shown without it
+            if (this.mode === 'nowPlaying') doTransition(0, 1, { instant: atOnce });
+            else this.photoFailed(data, atOnce);
+        });
     }
 
     // A video slide (usually a Live Photo) fades in once it's playing, muted unless video sound is

@@ -1662,11 +1662,15 @@ app.get('/api/proxy-image', async (req, res) => {
         return res.status(400).send('Invalid URL: must be absolute (http/https)');
     }
 
+    const abort = new AbortController();
+    res.on('close', () => abort.abort());
     try {
         console.log(`[PROXY] Fetching image from: ${url}`);
         const response = await axios.get(url, {
             responseType: 'arraybuffer',
-            timeout: 5000, // 5s is plenty for a thumbnail
+            // 5s is plenty on this network, but a full-size photo over the peer link can take longer
+            timeout: url.includes('/peer-media/') ? 30000 : 5000,
+            signal: abort.signal,
             headers: {
                 'User-Agent': 'AMMUI/1.0'
             }
@@ -1678,6 +1682,7 @@ app.get('/api/proxy-image', async (req, res) => {
         res.set('Cache-Control', 'public, max-age=3600'); // Cache for 1 hour
         res.send(response.data);
     } catch (err) {
+        if (abort.signal.aborted) return; // nobody's waiting for it any more
         console.warn(`[PROXY] Failed to fetch image from ${url}:`, err.code || err.message);
         res.status(502).send('Failed to fetch image from remote device'); // 502 Bad Gateway is more appropriate
     }
