@@ -1443,6 +1443,13 @@ class Slideshow {
             .then(meta => {
                 if (!meta) { this.hideMap(); return; }
 
+                // The date, if the slide came without one (its title is showing instead)
+                if (!data.date && !data.trackTitle && meta.common?.date && this.currentPhoto === rawUrl) {
+                    const d = new Date(meta.common.date);
+                    const el = this.info && this.info.querySelector('.ss-date');
+                    if (el && !isNaN(d.getTime())) el.textContent = d.toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
+                }
+
                 // Update camera label if we got make/model
                 const make = (meta.common && meta.common.make) || '';
                 const model = (meta.common && meta.common.model) || '';

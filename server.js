@@ -41,7 +41,7 @@ import * as tado from './lib/smart-home/tado.js';
 import * as homeConnect from './lib/smart-home/homeconnect.js';
 import * as fuelPrices from './lib/fuel-prices.js';
 import * as googleHealth from './lib/google-health.js';
-import exifr from 'exifr';
+import exifr from './lib/exif.js';
 import {
     logPlay, getTopTracks, getTopAlbums,
     getSetting, setSetting,
@@ -6417,16 +6417,20 @@ async function photoSlide(foundImage) {
     let date = foundImage.year || foundImage.date || foundImage['dc:date'] || '';
     let orientation = 1;
     try {
-        // Fetch first 64KB to read EXIF
-        const response = await axios({
-            method: 'get',
-            url: imgUrl,
-            responseType: 'arraybuffer',
-            headers: { 'Range': 'bytes=0-65535' },
-            timeout: 2000
-        });
-        if (response.data) {
-            const exifData = await exifr.parse(response.data, { gps: true, ifd0: true });
+        // Our own photos are read from disk, others from their first 64KB. Either way it's the original
+        // of a HEIC: the JPEG shown in its place has no EXIF.
+        let source = localFileForKey(mediaKey(imgUrl));
+        if (!source || !fs.existsSync(source)) {
+            source = (await axios({
+                method: 'get',
+                url: originalUrl(imgUrl),
+                responseType: 'arraybuffer',
+                headers: { 'Range': 'bytes=0-65535' },
+                timeout: 2000
+            })).data;
+        }
+        if (source) {
+            const exifData = await exifr.parse(source, { gps: true, ifd0: true });
             if (exifData) {
                 if (exifData.Orientation) orientation = exifData.Orientation;
                 if (!date && exifData.DateTimeOriginal) date = exifData.DateTimeOriginal.toISOString();
@@ -8461,7 +8465,7 @@ async function autoUpdateOnStartup() {
 // Everything beyond the web server itself. The name is announced on the network and used for
 // backups, so a new install waits until it has been named in the UI (POST /api/settings/general).
 let servicesStarted = false;
-const LIBRARY_INDEX_VERSION = 2; // 2: HEIC photos are listed
+const LIBRARY_INDEX_VERSION = 3; // 2: HEIC photos are listed; 3: with dates for those from newer iPhones
 function startServices() {
     if (servicesStarted) return;
     servicesStarted = true;
@@ -8490,7 +8494,7 @@ function startServices() {
     setTimeout(() => {
         const local = findDeviceByUdn(SERVER_UDN);
         if (!local) return;
-        // Also once after an update that lists files the library had left out
+        // Also once after an update that lists files, or dates, the library had left out
         const current = getSetting('libraryIndexVersion', 1) === LIBRARY_INDEX_VERSION;
         if (getLibraryIndexMeta(SERVER_UDN) && current) return;
         buildIndex(local, 'startup').then(() => setSetting('libraryIndexVersion', LIBRARY_INDEX_VERSION)).catch(() => { });
