@@ -11352,6 +11352,7 @@ async function handleUpload(event) {
             const formData = new FormData();
             formData.append('file', file);
             formData.append('relativePath', file.webkitRelativePath || file.name);
+            formData.append('lastModified', file.lastModified); // files a photo that has no date of its own
             if (isLiveVideo(file)) {
                 formData.append('livePhoto', '1');
                 const photo = filedPhotos.get(stemOf(pathOf(file)));

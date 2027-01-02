@@ -5475,6 +5475,7 @@ app.post('/api/upload-local-file', upload.single('file'), async (req, res) => {
             const photoName = req.body.photoName ? path.basename(String(req.body.photoName).replace(/\\/g, '/')) : null;
             const result = await fileLocalMedia(req.file.path, filename, {
                 hintSegments: relativePath.split(/[/\\]/).reverse(), livePhoto: req.body.livePhoto === '1', photoDir, photoName,
+                modifiedAt: Number(req.body.lastModified) > 0 ? new Date(Number(req.body.lastModified)) : null,
             });
             return res.json({ success: true, filename, ...result });
 
@@ -5500,10 +5501,11 @@ app.post('/api/upload-local-file', upload.single('file'), async (req, res) => {
 // lib/place-file.js). Answers { type, year, month, dateDir, filedAs } or { skipped, dateDir, filedAs }.
 // `keepSource`: tempPath is someone's own file (File Sync), copied in and left where it is.
 // `takenAt`: when it was taken, for one that doesn't say so itself (Google Photos).
-async function fileLocalMedia(tempPath, filename, { hintSegments, livePhoto = false, photoDir = null, photoName = null, keepSource = false, takenAt = null } = {}) {
+// `modifiedAt`: the original file's modified time, for when nothing else gives a date (File Sync, uploads).
+async function fileLocalMedia(tempPath, filename, { hintSegments, livePhoto = false, photoDir = null, photoName = null, keepSource = false, takenAt = null, modifiedAt = null } = {}) {
     const localDir = path.join(__dirname, 'local');
     const isVideo = VIDEO_EXTS.has(path.extname(filename).toLowerCase());
-    const detected = await detectPictureDate(tempPath, { hintFilename: filename, hintSegments, useBirthtime: false, takenAt });
+    const detected = await detectPictureDate(tempPath, { hintFilename: filename, hintSegments, useBirthtime: false, takenAt, modifiedAt });
     const dateDir = isVideo && livePhoto && photoDir ? photoDir : dateFolder(detected);
     const live = isVideo && (livePhoto || hasPhotoBeside(path.join(localDir, 'pictures', dateDir), filename));
 
@@ -9949,7 +9951,8 @@ function dateToYearMonth(date) {
 // is a file that already existed in the library — for a file we just downloaded/uploaded to a temp
 // path, birthtime is just "now" and would mask a genuinely unknown date as the current month.
 // takenAt: a Date known from elsewhere, used when the file has none of its own
-async function detectPictureDate(localPath, { hintFilename, hintSegments, useBirthtime = true, takenAt = null } = {}) {
+// modifiedAt: a Date to settle for when neither the file, its name nor its folders give one
+async function detectPictureDate(localPath, { hintFilename, hintSegments, useBirthtime = true, takenAt = null, modifiedAt = null } = {}) {
     const filename = hintFilename || path.basename(localPath);
 
     // 1. EXIF date fields (DateTimeOriginal, then CreateDate)
@@ -9960,7 +9963,10 @@ async function detectPictureDate(localPath, { hintFilename, hintSegments, useBir
             const result = dateToYearMonth(new Date(dt));
             if (result) return result;
         }
-    } catch (e) { /* ignore */ }
+    } catch (e) {
+        // "Unknown file format" is only a file that can't have EXIF; anything else is worth knowing about
+        if (e.message !== 'Unknown file format') console.warn(`[DATE] Couldn't read the date in ${filename}: ${e.message}`);
+    }
 
     // 1b. A video's own creation time (EXIF doesn't cover QuickTime/MP4, and iPhone names like
     // IMG_1234.MOV carry no date)
@@ -9997,7 +10003,10 @@ async function detectPictureDate(localPath, { hintFilename, hintSegments, useBir
         if (fd) return { year: fd.year, month: fd.month };
     }
 
-    // 4. File system creation time (birthtime) — last resort
+    // 4. The original's modified time, which for an untouched photo is when it was taken or saved
+    if (modifiedAt && modifiedAt.getFullYear() >= 1990 && modifiedAt <= new Date()) return dateToYearMonth(modifiedAt);
+
+    // 5. File system creation time (birthtime) — last resort
     if (useBirthtime) {
         try {
             const stat = await fs.promises.stat(localPath);
