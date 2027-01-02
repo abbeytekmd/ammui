@@ -5291,6 +5291,7 @@ function iphoneView(data) {
             `${job.imported.toLocaleString()} copied in`, `${(job.already + job.skipped).toLocaleString()} already here`,
             job.deleted && `${job.deleted.toLocaleString()} deleted on the phone left out`,
             job.hidden && `${job.hidden.toLocaleString()} hidden on the phone left out`,
+            job.cloudOnly && `${job.cloudOnly.toLocaleString()} not stored on the phone (probably only in iCloud)`,
             job.failed && `${job.failed.toLocaleString()} failed`,
         ].filter(Boolean).join(', ');
         const percent = job.totalBytes ? Math.min(100, Math.round(job.doneBytes / job.totalBytes * 100)) : 0;
