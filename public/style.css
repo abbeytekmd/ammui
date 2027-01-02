@@ -7215,6 +7215,11 @@ p.subtitle {
     margin-top: 1rem;
 }
 
+.console-log-toolbar [hidden],
+#settings-logs .ssdp-registry-container[hidden] {
+    display: none;
+}
+
 .console-log-toolbar + .console-log-list {
     margin-top: 0.5rem;
 }

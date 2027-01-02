@@ -11630,6 +11630,12 @@ if (alphabetEl) {
     alphabetObserver.observe(alphabetEl);
 }
 
+// The linked server whose log is showing (see "Settings → Logs" below), or null for this one's:
+// { id, name, run, after, logs, loading, nextAt }
+let peerLogView = null;
+const PEER_LOG_POLL_MS = 5000;
+const PEER_LOG_KEEP = 2000;
+
 let consolePollInterval = null;
 let lastServerLogTimestamp = null;
 
@@ -11968,10 +11974,68 @@ function renderDbStats(d) {
 
 // Settings → Logs: polled while the tab is showing
 function startConsoleLogs() {
+    loadLogServers();
     renderLogs();
-    fetchServerLogs(); // Initial fetch
-    if (!consolePollInterval) consolePollInterval = setInterval(fetchServerLogs, 2000);
+    pollLogs(); // Initial fetch
+    if (!consolePollInterval) consolePollInterval = setInterval(pollLogs, 2000);
 }
+
+const pollLogs = () => peerLogView ? fetchPeerLogs() : fetchServerLogs();
+
+// The servers this one is connected to over the peer link, whose logs can be looked at too
+async function loadLogServers() {
+    const select = document.getElementById('console-log-server');
+    let peers = [];
+    try { peers = (await (await fetch('/api/peer-links')).json()).peers || []; } catch (e) { /* only this server, then */ }
+    if (peerLogView && !peers.some(p => p.id === peerLogView.id)) peers.push(peerLogView);
+    select.innerHTML = '<option value="">This server</option>'
+        + peers.map(p => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.name)}</option>`).join('');
+    select.value = peerLogView?.id || '';
+    select.hidden = !peers.length;
+}
+
+function setLogServer(id, name) {
+    peerLogView = id ? { id, name, run: '', after: 0, logs: [], loading: false, nextAt: 0 } : null;
+    document.getElementById('ssdp-registry-container').hidden = !!id;
+    document.getElementById('console-log-clear').hidden = !!id; // only this server's can be cleared
+    setLogStatus(id ? `Getting the log of ${name}...` : '');
+    renderLogs();
+    pollLogs();
+}
+
+function setLogStatus(text, isError = false) {
+    const el = document.getElementById('console-log-status');
+    if (el.textContent !== text) el.textContent = text;
+    el.classList.toggle('log-error', isError);
+}
+
+async function fetchPeerLogs() {
+    const view = peerLogView;
+    if (view.loading || Date.now() < view.nextAt) return;
+    view.loading = true;
+    try {
+        const res = await fetch(`/api/peer-links/${encodeURIComponent(view.id)}/logs?${new URLSearchParams({ run: view.run, after: view.after })}`);
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || res.statusText);
+        if (view !== peerLogView) return; // another was picked meanwhile
+        view.run = data.run;
+        if (data.logs.length) {
+            view.after = data.logs[data.logs.length - 1].id;
+            const added = data.logs.map(l => ({ ...l, source: 'SERVER', peer: view.id }));
+            const first = !view.logs.length;
+            view.logs = [...view.logs, ...added].slice(-PEER_LOG_KEEP);
+            if (settingsTabOpen('logs')) first ? renderLogs() : added.forEach(appendLogToUI);
+        }
+        setLogStatus(`Log of ${view.name}, by its own clock`);
+    } catch (err) {
+        if (view === peerLogView) setLogStatus(err.message, true);
+    } finally {
+        view.loading = false;
+        view.nextAt = Date.now() + PEER_LOG_POLL_MS - 500; // the timer runs every 2 seconds, for this server's
+    }
+}
+
+const shownLogs = () => peerLogView ? peerLogView.logs : window.appLogs;
 
 function stopConsoleLogs() {
     clearInterval(consolePollInterval);
@@ -11992,7 +12056,7 @@ function updateLogFilterOptions() {
     const select = document.getElementById('console-log-filter');
     if (!select) return;
     const counts = new Map();
-    window.appLogs.forEach(l => counts.set(l.category, (counts.get(l.category) || 0) + 1));
+    shownLogs().forEach(l => counts.set(l.category, (counts.get(l.category) || 0) + 1));
     // Keep the chosen type listed even when it currently has no entries.
     if (consoleLogFilter !== 'ALL' && !counts.has(consoleLogFilter)) counts.set(consoleLogFilter, 0);
     const cats = [...counts.keys()].sort();
@@ -12016,13 +12080,13 @@ function renderLogs() {
     updateLogFilterOptions();
     container.innerHTML = '';
     // Sort all logs by timestamp before rendering
-    const allLogs = [...window.appLogs].sort((a, b) => a.timestamp.localeCompare(b.timestamp));
+    const allLogs = [...shownLogs()].sort((a, b) => a.timestamp.localeCompare(b.timestamp));
     allLogs.forEach(log => appendLogToUI(log));
 }
 
 function appendLogToUI(log) {
     const container = document.getElementById('console-log-list');
-    if (!container) return;
+    if (!container || (log.peer || null) !== (peerLogView?.id || null)) return; // from the server not showing
 
     // A brand-new type shows up in the picker straight away.
     if (!knownLogCategories.has(log.category)) updateLogFilterOptions();

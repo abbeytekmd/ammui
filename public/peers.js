@@ -382,6 +382,7 @@ async function loadPeerListener() {
 
 function renderPeerListener(s) {
     document.getElementById('peer-listener-enabled').checked = s.enabled;
+    document.getElementById('peer-share-logs').checked = s.shareLogs;
     document.getElementById('peer-listener-port').value = s.port;
     const pw = document.getElementById('peer-listener-password');
     pw.value = '';
@@ -457,6 +458,15 @@ async function savePeerListener({ toggle = false } = {}) {
     }
 }
 
+async function savePeerShareLogs(box) {
+    try {
+        await peerApi('/api/settings/peer-share-logs', { method: 'POST', body: JSON.stringify({ on: box.checked }) });
+    } catch (e) {
+        box.checked = !box.checked;
+        showToast(e.message);
+    }
+}
+
 async function loadPeerLinks() {
     try {
         const { peers, droppedByOther } = await peerApi('/api/peer-links');
@@ -493,6 +503,7 @@ function renderPeerLinks(peers, droppedByOther = []) {
             <div class="peer-link-info"><b></b><span class="settings-hint peer-link-address"></span><span class="settings-hint peer-link-error"></span></div>
             <div class="peer-link-actions">
                 <button class="btn-control btn-small primary" data-act="open" title="Browse it in Media">Open in Media</button>
+                <button class="btn-control btn-small" data-act="logs" title="See its log in Settings → Logs">View Logs</button>
                 <button class="btn-control btn-small ghost" data-act="remove">Remove</button>
             </div>`;
         li.querySelector('b').textContent = p.name;
@@ -500,6 +511,7 @@ function renderPeerLinks(peers, droppedByOther = []) {
         const err = li.querySelector('.peer-link-error');
         if (p.error) { err.textContent = p.error; err.style.color = '#f87171'; } else err.remove();
         li.querySelector('[data-act="open"]').onclick = () => openPeerInMedia(p);
+        li.querySelector('[data-act="logs"]').onclick = () => { setLogServer(p.id, p.name); openSettings('logs'); };
         li.querySelector('[data-act="remove"]').onclick = () => removePeerLink(p);
 
         if (p.code === 'FINGERPRINT_CHANGED' && p.newFingerprint) {

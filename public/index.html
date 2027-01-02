@@ -8,7 +8,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="style.css?v=128">
+    <link rel="stylesheet" href="style.css?v=129">
     <link rel="stylesheet" href="vendor/leaflet/leaflet.css?v=1.9.4" />
     <script src="vendor/leaflet/leaflet.js?v=1.9.4"></script>
 </head>
@@ -1704,7 +1704,7 @@
                                 <input type="checkbox" id="peer-listener-enabled" onchange="savePeerListener({ toggle: true })">
                                 <span>Let other servers connect to this one
                                     <span class="settings-hint">They see this server as a media server, with the music, pictures
-                                        and videos you share (see What's Shared below; nothing else, and they can't change anything).
+                                        and videos you share (see What's Shared below; nothing else unless you allow the logs too, and they can't change anything).
                                         Switched off, the port is closed and everyone connected is cut off.</span>
                                 </span>
                             </label>
@@ -1725,6 +1725,15 @@
                                 router to this machine and give the other server your public address. Only the peer link
                                 is reachable that way, not the rest of the app. Use a long password if you do.</p>
                             <ul id="peer-session-list" class="peer-link-list"></ul>
+                        </div>
+                        <div class="settings-group">
+                            <label class="settings-check">
+                                <input type="checkbox" id="peer-share-logs" onchange="savePeerShareLogs(this)">
+                                <span>Let connected servers see this server's logs
+                                    <span class="settings-hint">For sorting out problems from another machine. They can read the
+                                        latest log lines, which name files, devices and addresses, but not change or clear them.</span>
+                                </span>
+                            </label>
                         </div>
                     </div>
                     <div class="manage-section">
@@ -2042,11 +2051,16 @@
                 <!-- SSDP Table will be injected here -->
             </div>
             <div class="console-log-toolbar">
+                <select id="console-log-server" class="console-log-filter" title="Whose log to show" aria-label="Whose log to show"
+                    onchange="setLogServer(this.value, this.selectedOptions[0].textContent)" hidden>
+                    <option value="">This server</option>
+                </select>
                 <select id="console-log-filter" class="console-log-filter" title="Filter by log type"
                     onchange="setConsoleLogFilter(this.value)">
                     <option value="ALL">All types (except DEBUG)</option>
                 </select>
-                <button onclick="clearLogs()" class="btn-control ghost btn-small">Clear Logs</button>
+                <button id="console-log-clear" onclick="clearLogs()" class="btn-control ghost btn-small">Clear Logs</button>
+                <span id="console-log-status" class="settings-hint" role="status"></span>
             </div>
             <div id="console-log-list" class="console-log-list">
                 <!-- Logs will be appended here -->

@@ -78,6 +78,7 @@ import { createTakeoutImport } from './lib/google-takeout.js';
 import { PeerListener, PeerConnections, PeerError, derivePeerKey, DEFAULT_PEER_PORT, MIN_PEER_PASSWORD } from './lib/peer-link.js';
 import { GAMES_SERVICE, GAMES_SERVICE_VERSION, SNAPSHOT_DAYS, KEEP_MS as PEER_GAMES_KEEP_MS, gamesServiceRouter, GameResultsSync } from './lib/peer-services/games.js';
 import { MEDIA_SERVICE, MEDIA_SERVICE_VERSION, ShareRules, libraryTagIndex, cleanLibraryPath, mediaServiceRouter, PeerMediaServer, mountPeerMediaRoutes } from './lib/peer-services/media.js';
+import { LOGS_SERVICE, LOGS_SERVICE_VERSION, logsServiceRouter, peerLogs } from './lib/peer-services/logs.js';
 import AirPlayManager from './lib/airplay-manager.js';
 import ServerAudio from './lib/server-audio.js';
 import { normaliseFeedUrl, checkFeed, forgetFeed, getCalendarEvents } from './lib/calendar-feeds.js';
@@ -3619,6 +3620,14 @@ peerListener.addService({
         ownId: () => gameServerId,
     }),
 });
+// This server's log, for a linked server to look at: only when it's been allowed here
+const sharesLogs = () => getSetting('peerShareLogs', false) === true;
+peerListener.addService({
+    name: LOGS_SERVICE,
+    version: LOGS_SERVICE_VERSION,
+    router: logsServiceRouter({ enabled: sharesLogs, entries: () => serverLogs }),
+});
+const peerListenerStatus = () => ({ ...peerListener.status(), shareLogs: sharesLogs() });
 let peerListenerQueue = Promise.resolve();
 const applyPeerListener = () => (peerListenerQueue = peerListenerQueue
     .then(() => peerListener.apply())
@@ -3686,7 +3695,14 @@ const peerError = (res, err) => {
 };
 
 app.get('/api/settings/peer-listener', (req, res) => {
-    res.json(peerListener.status());
+    res.json(peerListenerStatus());
+});
+
+app.post('/api/settings/peer-share-logs', express.json(), (req, res) => {
+    const on = req.body?.on === true;
+    setSetting('peerShareLogs', on);
+    console.log(`[PEER] Connected servers ${on ? 'can now' : 'can no longer'} see this server's logs.`);
+    res.json(peerListenerStatus());
 });
 
 // { enabled?, port?, password? }: a new password ends everyone's session
@@ -3717,7 +3733,7 @@ app.post('/api/settings/peer-listener', express.json(), async (req, res) => {
     }
     if (enabled !== undefined) console.log(`[PEER] Peer link ${next.enabled ? 'switched on' : 'switched off'}.`);
     await applyPeerListener();
-    res.json(peerListener.status());
+    res.json(peerListenerStatus());
 });
 
 // Everyone's set, each linked server's own (by its set key), and the servers linked now, to choose from
@@ -3769,13 +3785,25 @@ app.get('/api/peer-links', (req, res) => {
     });
 });
 
+// A linked server's log: { run, logs }, only what's newer than `after` when it's still on that `run`
+app.get('/api/peer-links/:id/logs', async (req, res) => {
+    const name = peerLinks.summary().find(p => p.id === req.params.id)?.name;
+    try {
+        res.json(await peerLogs(peerLinks, req.params.id, { run: req.query.run, after: req.query.after }));
+    } catch (err) {
+        if (err.code === 'LOGS_OFF') err = new PeerError(`${name} isn't sharing its logs. On that server, tick "Let connected servers see this server's logs" in Settings → Peer Link.`, err.code, 403);
+        else if (err.code === 'NO_SERVICE') err = new PeerError(`${name} is on an older version of AMMUI that can't share its logs. Update it first.`, err.code, 404);
+        peerError(res, err);
+    }
+});
+
 // A link another server made to this one: removed here, and it's removed there when it next checks
 app.delete('/api/peer-incoming/:id', (req, res) => {
     const link = peerListener.removeLink(req.params.id);
     if (!link) return res.status(404).json({ error: 'That connection no longer exists' });
     forgetPeerLinkShares(peerLinkShareKey(link)); // what was shared with it alone
     console.log(`[PEER] Removed the link from "${link.name}" (${link.ip}).`);
-    res.json(peerListener.status());
+    res.json(peerListenerStatus());
 });
 
 // { address, port?, password }: connects, trusting the certificate it sees, and saves the connection

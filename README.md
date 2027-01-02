@@ -384,11 +384,12 @@ So you can share a whole artist and switch one album off, or leave a folder off 
 
 Good to know:
 
-* The peer link has its own port, separate from the app. Only what's shared can be reached through it, read-only. Settings, passwords, smart home and the rest of the app can't.
+* The peer link has its own port, separate from the app. Only what's shared can be reached through it, read-only, and the logs if you allow it (see below). Settings, passwords, smart home and the rest of the app can't.
 * Anyone who can use this AMMUI on your network can play what the other server shares with it, as with any other media server here.
 * Connections are encrypted (TLS). The first time it connects, a server remembers the other one's certificate and won't connect to a different one after that without asking. If a server is reinstalled, or its `certs` folder is deleted, the other server shows **Trust the New Certificate**.
 * The password is never sent, even encrypted: each server proves it knows it. Neither server stores the password itself. After 5 wrong passwords an address is blocked for 15 minutes.
 * Unticking the box closes the port and cuts off everyone connected. Changing the password cuts them off until they enter the new one. The list under the settings shows who is connected now.
+* **Seeing another server's logs**: on that server, tick **Let connected servers see this server's logs** in *Server Settings → Peer Link* (off to begin with). Then press **View Logs** by it in *Connect to Another Server* here, or pick it in the list above the log window in **Logs**. It works from the server that made the connection, and both need a version of AMMUI with this in. Logs name files, devices and addresses; keys and passwords in web addresses are blanked out.
 * **Over the internet**: forward the port (TCP) on the sharing server's router to that machine, and connect to its public address (a dynamic DNS name helps if it changes). Use a long password.
 
 ## Music Videos
